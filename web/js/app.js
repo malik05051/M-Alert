@@ -1172,7 +1172,8 @@
     const wind = t.kind === 'vent' || t.kind === 'tempete';
     const titles = { vent: 'Rafales prévues par département', tempete: 'Tempête : rafales prévues par département', submersion: 'Vagues et niveau de la mer prévus', inondation: 'Pluie et crues prévues par département' };
     const hoursNote = `Heures : ${M.timeZoneLabel()}.`;
-    const html = [`<div class="tsu-title">${titles[t.kind] || titles.vent}</div>`];
+    // Tableau de mesures (marégraphes, bouées) : alerte automatique sur mesure, rien de prévu.
+    const html = [`<div class="tsu-title">${t.measured ? 'Vagues et niveau de la mer mesurés' : titles[t.kind] || titles.vent}</div>`];
     const strength = (r) => (wind ? Math.max(r.gust || 0, r.gustCoast || 0) : flood ? Math.max(r.rain24 || 0, (r.river || 0) * 50) : r.hs || 0);
     for (const [level, name] of FORECAST_GROUPS) {
       const group = rows.filter((r) => r.level === level).sort((a, b) => strength(b) - strength(a));
@@ -1218,6 +1219,8 @@
       ? `${rows.some((r) => r.mf) ? 'Niveaux et heures : vigilance pluie-inondation et crues de Météo-France, sauf si M-Alert prévoit plus grave. ' : ''}Cumul de pluie maximal sur 24 heures (et sur 72 heures) ; rivière : débit prévu par GloFAS, rapporté au plus fort débit des 12 derniers mois. ${hoursNote}`
       : wind
       ? `Rafales maximales prévues (sur la côte si elles y sont plus fortes) ; vent moyen sur 10 minutes${t.kind === 'tempete' ? ' ; pression la plus basse au niveau de la mer' : ''}. ${hoursNote}`
+      : t.measured
+      ? `Mesures : hauteur des vagues relevée par les bouées du Cerema (Candhis) ; surcote : pleine mer mesurée par les marégraphes de l'UNESCO au-dessus de la marée prévue. Heure : relevé ou pleine mer. ${hoursNote}`
       : `${rows.some((r) => r.mf) ? 'Niveaux et heures : vigilance vagues-submersion de Météo-France. ' : ''}${rows.some((r) => r.aboveMf) ? 'M-Alert prévoit plus grave que Météo-France pour certains départements : son niveau l\'emporte. ' : ''}${rows.some((r) => r.byWind) ? 'Vent de mer : vent moyen soufflant vers la côte (vent violent, tempête), qui fait monter la mer et grossir les vagues. ' : ''}Hauteur des vagues au large estimée par M-Alert ; mer : niveau par rapport aux plus hautes mers du mois (marée et pression), surcote due au vent. ${hoursNote}`}</div>`);
     el.innerHTML = html.join('');
     return true;
