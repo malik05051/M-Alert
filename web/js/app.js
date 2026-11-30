@@ -541,8 +541,10 @@
   }
 
   function isMine(alert) {
-    // Alerte géolocalisée et position connue : seulement si l'appareil est dans la zone dessinée.
-    const z = settings.geoloc ? M.inGeoZone(alert, myPos) : null;
+    // Alerte géolocalisée et position connue (ou ville choisie sur PC) : seulement si l'appareil est
+    // dans la zone dessinée.
+    const pos = native && settings.city ? settings.city : settings.geoloc ? myPos : null;
+    const z = pos ? M.inGeoZone(alert, pos) : null;
     if (z !== null) return z;
     if (alert.departments.includes('ALL')) return true;
     return alert.departments.some((d) => myDepartments().includes(d));
@@ -564,6 +566,40 @@
       if ($('geoState')) $('geoState').textContent = `Position indisponible : ${err.code === 1 ? 'autorisation refusée' : 'pas de signal'} (les départements choisis servent à la place).`;
     }, { enableHighAccuracy: false, maximumAge: 5 * 60000, timeout: 60000 });
   }
+  // ---------- Ville choisie (application de bureau : pas de GPS) ----------
+  // Communes proposées par l'API Découpage administratif (geo.api.gouv.fr) : nom, département, centre.
+  let cityChoices = [];
+  let cityTimer = null;
+  function cityLabel(c) { return `${c.name} (${c.dep})`; }
+  if ($('setCity')) {
+    $('setCity').addEventListener('input', () => {
+      clearTimeout(cityTimer);
+      const q = $('setCity').value.trim().replace(/\s+\(\w+\)$/, '');
+      if (q.length < 2) return;
+      cityTimer = setTimeout(async () => {
+        try {
+          const r = await fetch(`https://geo.api.gouv.fr/communes?nom=${encodeURIComponent(q)}&fields=nom,codeDepartement,centre&boost=population&limit=8`, { signal: AbortSignal.timeout(8000) });
+          const list = await r.json();
+          cityChoices = list.filter((c) => c.centre && c.centre.coordinates).map((c) => ({ name: c.nom, dep: c.codeDepartement, lon: c.centre.coordinates[0], lat: c.centre.coordinates[1] }));
+          $('cityList').innerHTML = cityChoices.map((c) => `<option value="${escapeHtml(cityLabel(c))}"></option>`).join('');
+        } catch (_) { /* hors ligne : la ville n'est pas changée */ }
+      }, 300);
+    });
+    $('setCity').addEventListener('change', () => {
+      const c = cityChoices.find((x) => cityLabel(x) === $('setCity').value);
+      // Ville choisie et pas encore de département : celui de la ville.
+      if (c && !$('setDep').value) { $('setDep').value = c.dep; filterExtra(); }
+    });
+  }
+  /** Ville du champ (PC) : une commune proposée, la ville déjà choisie, ou aucune (champ vide). */
+  function cityFromInput() {
+    const v = $('setCity').value.trim();
+    if (!v) return null;
+    const c = cityChoices.find((x) => cityLabel(x) === v);
+    if (c) return c;
+    return settings.city && (v === settings.city.name || v === cityLabel(settings.city)) ? settings.city : settings.city || null;
+  }
+
   function stopGeo() {
     if (geoWatch !== null && navigator.geolocation) navigator.geolocation.clearWatch(geoWatch);
     geoWatch = null;
@@ -1494,20 +1530,12 @@
     vibrate(level);
   }
 
-  // Son d'une alerte. Majeur.mp3 se répète toujours jusqu'à « J'ai compris », sans limite de durée.
+  // Son d'une alerte : joué une fois, jusqu'à la fin du fichier (jamais en boucle).
   let pendingSound = null; // alerte qui n'a pas pu sonner (son bloqué par le navigateur)
   function alertSound(alert) {
     // Signal de test en vidéo : le son est celui de la vidéo.
     if (alert.signalVideo || !soundAllowed(alert)) return;
-    const majeur = window.MAlertSound.soundFile(alert) === 'majeur';
-    const max = Number(settings.maxSound ?? 120);
-    window.MAlertSound.play(alert, {
-      volume: settings.volume,
-      loop: majeur || (settings.repeat && (alert.level >= 3 || Boolean(alert.mobileAlert))),
-      untilStopped: majeur || max === 0,
-      maxSeconds: max || 120,
-      fadeIn: settings.fadeIn,
-    });
+    window.MAlertSound.play(alert, { volume: settings.volume, loop: false, untilStopped: true, fadeIn: settings.fadeIn });
     vibrate(alert.level);
   }
 
@@ -2179,12 +2207,18 @@
       `<label data-search="${escapeHtml((d.code + ' ' + d.nom).toLowerCase())}"><input type="checkbox" value="${d.code}"> ${d.code} ${escapeHtml(d.nom)}</label>`).join('');
   }
 
-  $('extraFilter').addEventListener('input', (e) => {
-    const q = e.target.value.trim().toLowerCase();
+  // « Autres départements suivis » : sans le département choisi (déjà suivi).
+  function filterExtra() {
+    const q = $('extraFilter').value.trim().toLowerCase();
+    const mine = $('setDep').value;
     $('setExtra').querySelectorAll('label').forEach((l) => {
-      l.classList.toggle('hidden', q && !l.dataset.search.includes(q));
+      const i = l.querySelector('input');
+      if (i.value === mine) i.checked = false;
+      l.classList.toggle('hidden', i.value === mine || Boolean(q && !l.dataset.search.includes(q)));
     });
-  });
+  }
+  $('extraFilter').addEventListener('input', filterExtra);
+  $('setDep').addEventListener('change', filterExtra);
 
   function updateNotifState() {
     const el = $('notifState');
@@ -2296,7 +2330,7 @@
     $('setDep').value = settings.department || '';
     $('setExtra').querySelectorAll('input').forEach((i) => { i.checked = settings.extra.includes(i.value); });
     $('extraFilter').value = '';
-    $('setExtra').querySelectorAll('label').forEach((l) => l.classList.remove('hidden'));
+    filterExtra();
     $('setAll').checked = settings.all;
     $('setMinLevel').value = String(settings.minLevel);
     $('setQuakeMode').value = settings.quakeMode || 'level';
@@ -2314,7 +2348,6 @@
     $('setSound').checked = settings.sound;
     $('setVolume').value = String(settings.volume);
     fillSoundRows(settings.sounds);
-    $('setRepeat').checked = settings.repeat;
     // Application mobile Android : réception en arrière-plan par le service natif.
     document.querySelectorAll('.mobile-bg').forEach((el) => el.classList.toggle('hidden', !(window.MAlertMobile && window.MAlertMobile.background)));
     $('setMobileBg').checked = settings.mobileBackground !== false;
@@ -2332,7 +2365,6 @@
         $('mobileBgState').textContent = [conn, loc].filter(Boolean).map((x) => I18N.t(x)).join(' · ');
       }).catch(() => {});
     }
-    $('setMaxSound').value = String(settings.maxSound ?? 120);
     $('setFadeIn').checked = Boolean(settings.fadeIn);
     $('setVibrate').checked = settings.vibrate !== false;
     $('setInfoSound').checked = settings.infoSound !== false;
@@ -2351,6 +2383,8 @@
     $('setVigList').checked = settings.vigInList !== false;
     $('setServer').value = settings.serverUrl;
     document.querySelectorAll('.native-only').forEach((el) => el.classList.toggle('hidden', !native));
+    document.querySelectorAll('.not-desktop').forEach((el) => el.classList.toggle('hidden', Boolean(native)));
+    $('setCity').value = settings.city ? cityLabel(settings.city) : '';
     // Application mobile : mises à jour (recherche dans les Releases GitHub).
     if (mobileUpdates) {
       document.querySelector('.update-box').classList.remove('hidden');
@@ -2407,9 +2441,7 @@
       sound: $('setSound').checked,
       volume: Number($('setVolume').value),
       sounds: readSoundRows(),
-      repeat: $('setRepeat').checked,
       mobileBackground: $('setMobileBg').checked,
-      maxSound: Number($('setMaxSound').value),
       fadeIn: $('setFadeIn').checked,
       vibrate: $('setVibrate').checked,
       infoSound: $('setInfoSound').checked,
@@ -2423,7 +2455,8 @@
       notices: $('setNotices').checked,
       tiles: $('setTiles').checked,
       streamer: $('setStreamer').checked,
-      geoloc: $('setGeoloc').checked,
+      geoloc: native ? false : $('setGeoloc').checked,
+      city: native ? cityFromInput() : settings.city || null,
       intensityMap: $('setIntensity').checked,
       vigInList: $('setVigList').checked,
       serverUrl: M.normalizeServerUrl($('setServer').value) || DEFAULTS.serverUrl,

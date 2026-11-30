@@ -1,35 +1,8 @@
-## M-Alert 3.3.0
+## M-Alert 3.3.1
 
-- **Vigicrues** : bouton « Vigicrues » sur la carte pour passer à la carte de vigilance crues (tronçons de rivières colorés par niveau, d'après le service public Vigicrues) ; les alertes « Vigilance crues » de Vigicrues arrivent comme les autres alertes.
-- **Filtre de la carte par phénomène** (vent, pluie-inondation, orages, crues, neige-verglas, canicule, grand froid, avalanches, vagues-submersion…) et **filtre métropole / Nouvelle-Calédonie**.
-- **Nouvelle-Calédonie par communes** : la carte de la Nouvelle-Calédonie affiche ses communes au lieu d'un seul bloc.
-- **Vigilance infra-départementale** : les zones d'un département (ex. littoral, montagne) sont prises en charge et affichées dans les détails.
-- **Noms des niveaux** : selon l'alerte, couleurs de vigilance habituelles (jaune, orange, rouge) ou niveaux M-Alert (Avis en jaune, Avertissement en rouge, Avertissement majeur en rose), au choix de l'émetteur.
-- **Carte de vigilance en PDF** : bouton « PDF » sur la carte pour télécharger la carte de vigilance M-Alert (carte, niveaux par phénomène et par département), dans le style du PDF de Météo-France.
-- **Alertes géolocalisées** : une alerte peut viser une zone dessinée sur la carte ; avec « Utiliser ma position » (réglages), l'alerte n'est reçue que si l'appareil est dans la zone.
-- **Sons par défaut choisis par M-Alert** : les sons et volumes réglés dans M-Alert-sender s'appliquent là où vous avez gardé « Par défaut » (votre propre choix l'emporte), y compris des sons d'alerte propres à M-Alert, envoyés depuis M-Alert-sender (son d'origine en secours hors ligne).
-- **Mesures dans les alertes** : marégraphes, bouées et hauteurs des rivières peuvent être masqués pour une alerte (choix de M-Alert-sender).
-- **Alertes déclenchées par les mesures de la mer** : vague de tsunami vue par les marégraphes, pleine mer exceptionnelle (vagues-submersion), forte houle mesurée par les bouées (validées dans M-Alert-sender).
-- **Alertes critiques** : un avertissement de tsunami, de missile ou d'attentat, une alerte majeure ou une alerte mobile est reçu même au-dessous du niveau minimum choisi.
-- **Plus de rafale de notifications au lancement** : les alertes en cours sont regroupées en une seule notification, les messages manqués en un résumé.
-- **Vigilance Météo-France plus fiable** : plus de faux « la vigilance ne marche plus » lors d'une coupure brève du service, et plus de relance inutile des alertes quand il revient.
-- **Intensité maximale** des séismes corrigée (elle suit les intensités relevées).
-- **Webcams** : les 15 caméras de circulation Criter de la Métropole de Lyon (image chaque minute) s'ajoutent aux webcams de la zone, avec leur source ; correction de l'erreur « Alerte inconnue » à l'ouverture des webcams depuis une notification.
-- **Incrustation OBS** :
-  - carte crues Vigicrues avec les mesures des rivières, et mini-carte des tronçons ;
-  - nouveau bandeau tsunami « Malgré les variations du niveau de la mer, il y a aucun risque de tsunami » ;
-  - cadre bleu « alerte annulée » sur la carte des intensités, des côtes, du missile et sur la mini-carte ;
-  - webcam Criter (image rafraîchie chaque minute, crédit de la source) ;
-  - style d'affichage au choix pour une alerte depuis M-Alert-sender : bandeau, carte, mini-carte, tableau, texte, ou **style de n'importe quel autre type d'alerte** (ex. pluie-inondation au style d'un tsunami, tsunami au style d'un missile), avec ses propres textes ;
-  - bandeau de consigne : retournement vers le haut plus fluide, pictogramme qui remplit toute la case ;
-  - pictogrammes redessinés et centrés (grand froid d'après Météo-France, incendie, inondation, blocus d'après le barrage K2, bonhomme).
-- **Accès contrôlé** : M-Alert envoie sa version et son empreinte ; le serveur peut exiger une version minimale et refuser une application modifiée (écran d'explication avec le lien de mise à jour).
-- Script OBS mis à jour (version de la page 3.3.0-7) : remplacez `m-alert.lua` dans OBS. Alerte sismique précoce annulée : carte assombrie derrière le cadre bleu d'annulation (mini-carte et plein écran).
-- Carte nette tout de suite après le choix de la zone (France entière ou Nouvelle-Calédonie), sans devoir la déplacer.
-- Message de bienvenue traduit (anglais, allemand, espagnol).
-- **iOS, batterie et fiabilité** : son silencieux gardé (sans lui, iOS suspendait l'application au bout de quelques minutes : « M-Alert ne reçoit plus les alertes »), relancé après un appel ; session d'activité de localisation en arrière-plan sur iOS 17 et plus ; ping du serveur espacé selon le réseau (4 min en données mobiles, 10 à 15 min en Wi-Fi au lieu de chaque minute), raccourci tout seul si un opérateur coupe la connexion ; reconnexion avec un délai aléatoire croissant (1 s à 2 min), immédiate au changement de réseau (Wi-Fi ↔ données mobiles), rien tant qu'il n'y a pas de réseau.
-- **Applications mobiles (Android, iOS)** : une alerte émise pendant une coupure de la connexion ou un arrêt de l'application est notifiée au retour de la connexion (24 h au plus) au lieu d'être perdue ; alertes déjà notifiées gardées sur le téléphone (pas de doublon après un redémarrage).
-- **Tableau des mesures** dans les alertes automatiques de vagues-submersion et de forte houle : « Vagues et niveau de la mer mesurés » (hauteur des vagues relevée par les bouées, surcote de la pleine mer mesurée par les marégraphes).
+- **Son des alertes joué une fois, jusqu'à la fin** : les alertes ne sonnent plus en boucle jusqu'à « J'ai compris » ; les réglages « Répéter le son jusqu'à « J'ai compris » » et « Durée maximale du son répété » sont retirés.
+- **Départements suivis** : votre département n'est plus proposé dans « Autres départements suivis » (il est déjà suivi).
+- **Application PC** : votre ville (facultative) remplace « Utiliser ma position » pour les alertes géolocalisées, un ordinateur n'ayant pas de GPS ; réglage du vibreur et état des notifications retirés (sans objet sur PC).
 - **Vidéo du signal de test** : une alerte envoyée avec « Vidéo du signal de test » montre la vidéo du signal de test M-Alert en plein écran, avec le son, jusqu'à la fin (application et OBS).
 - **OBS : sons des alertes corrigés** : les fichiers son (tsunami.mp3…) étaient introuvables depuis l'incrustation OBS, qui jouait la sirène de secours à la place.
 - **OBS : « Rapport final » réduit** avec l'écran réduit, à sa place dans l'image réduite.

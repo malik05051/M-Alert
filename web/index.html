@@ -132,8 +132,15 @@
         </label>
         <div class="chips-picker" id="setExtra"></div>
         <label class="check"><input type="checkbox" id="setAll"> Recevoir les alertes de toute la France</label>
-        <label class="check"><input type="checkbox" id="setGeoloc"> 📍 Utiliser ma position pour les alertes géolocalisées (zone précise dessinée par M-Alert : alerté seulement si je suis dedans ; position gardée sur l'appareil, jamais envoyée)</label>
-        <p class="small muted" id="geoState" style="margin:0 0 6px"></p>
+        <label class="check not-desktop"><input type="checkbox" id="setGeoloc"> 📍 Utiliser ma position pour les alertes géolocalisées (zone précise dessinée par M-Alert : alerté seulement si je suis dedans ; position gardée sur l'appareil, jamais envoyée)</label>
+        <p class="small muted not-desktop" id="geoState" style="margin:0 0 6px"></p>
+        <div class="native-only hidden">
+          <label class="field">📍 Ma ville (facultatif)
+            <input type="search" id="setCity" placeholder="Nom de la commune…" autocomplete="off" list="cityList">
+            <datalist id="cityList"></datalist>
+          </label>
+          <p class="small muted" id="cityState" style="margin:0 0 6px">Un ordinateur n'a pas de GPS : indiquez votre ville si vous le souhaitez pour les alertes géolocalisées (zone précise dessinée par M-Alert : alerté seulement si votre ville est dedans). Facultatif : sans ville, ce sont les départements choisis qui comptent. La ville reste sur cet ordinateur.</p>
+        </div>
       </fieldset>
 
       <fieldset>
@@ -182,16 +189,12 @@
           <span class="muted small">Choisissez le son de chaque type d'alerte et son volume (par rapport au volume général) ; ▶ pour l'écouter.</span>
           <div class="sound-rows" id="setSounds"></div>
         </div>
-        <label class="check"><input type="checkbox" id="setRepeat"> Répéter le son jusqu'à « J'ai compris » (orange et rouge)</label>
         <details class="field sound-adv">
           <summary>Réglages avancés du son</summary>
-          <label class="field">Durée maximale du son répété
-            <select id="setMaxSound"><option value="30">30 secondes</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option><option value="0">Jusqu'à « J'ai compris »</option></select>
-          </label>
           <label class="check"><input type="checkbox" id="setFadeIn"> Montée progressive du volume (le son part bas et monte en 6 secondes)</label>
-          <label class="check"><input type="checkbox" id="setVibrate"> Vibrer (téléphone) : court pour une information, long et répété pour une alerte rouge ou majeure</label>
+          <label class="check not-desktop"><input type="checkbox" id="setVibrate"> Vibrer (téléphone) : court pour une information, long et répété pour une alerte rouge ou majeure</label>
           <label class="check"><input type="checkbox" id="setInfoSound"> Son pour les informations et les notifications de M-Alert</label>
-          <label class="check"><input type="checkbox" id="setQuiet"> Heures calmes : pas de son ni de vibration, sauf pour les alertes fortes</label>
+          <label class="check"><input type="checkbox" id="setQuiet"> <span class="not-desktop">Heures calmes : pas de son ni de vibration, sauf pour les alertes fortes</span><span class="native-only hidden">Heures calmes : pas de son, sauf pour les alertes fortes</span></label>
           <div class="row2">
             <label class="field">De <input type="time" id="setQuietFrom"></label>
             <label class="field">À <input type="time" id="setQuietTo"></label>
@@ -209,7 +212,7 @@
       <fieldset>
         <legend>Notifications</legend>
         <div class="row">
-          <span id="notifState" class="muted small"></span>
+          <span id="notifState" class="muted small not-desktop"></span>
           <button type="button" class="btn small" id="btnNotif">Autoriser les notifications</button>
         </div>
         <label class="check"><input type="checkbox" id="setNotices"> Recevoir les notifications de M-Alert (messages d'information, sans alerte)</label>
