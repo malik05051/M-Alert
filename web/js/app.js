@@ -1056,6 +1056,7 @@
 
   function wantsCategory(alert) {
     const cat = M.categoryOf(alert);
+    if (cat === 'testmensuel') return true;
     if (settings.categoriesOff.includes(cat)) return false;
     // Phénomène météo désactivé dans les réglages.
     return !(cat === 'meteo' && (settings.phenomenaOff || []).includes(Number(alert.phenomenon) || 0));
@@ -1086,6 +1087,8 @@
   }
 
   function matchesMe(alert) {
+    // Test à chaque mois : pour tout le monde, quels que soient les réglages.
+    if (alert.category === 'testmensuel') return true;
     if (!wantsCategory(alert)) return false;
     const quake = quakeWanted(alert);
     if (quake !== null) return quake;
@@ -1525,7 +1528,7 @@
   }
   /** Le son (et la vibration) passent-ils pour cette alerte, vu les heures calmes ? */
   function soundAllowed(alert) {
-    if (!inQuietHours()) return true;
+    if (!inQuietHours() || alert.category === 'testmensuel') return true;
     const quake = ['seisme', 'tsunami'].includes(alert.category);
     const min = Number(settings.quietMin) || 4;
     return (quake && min < 99) || (min <= 5 && Number(alert.level) >= min);
