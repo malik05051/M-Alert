@@ -546,6 +546,10 @@
     const pos = native && settings.city ? settings.city : settings.geoloc ? myPos : null;
     const z = pos ? M.inGeoZone(alert, pos) : null;
     if (z !== null) return z;
+    // Nouvelle-Calédonie sur quelques communes : position dans une autre commune de NC → pas pour moi
+    // (sauf un autre de mes départements dans l'alerte).
+    const nc = pos && M.inNcCommunes ? M.inNcCommunes(alert, pos) : null;
+    if (nc === false && !alert.departments.some((d) => d !== '988' && myDepartments().includes(d))) return false;
     if (alert.departments.includes('ALL')) return true;
     return alert.departments.some((d) => myDepartments().includes(d));
   }
@@ -1355,7 +1359,8 @@
     renderRivers(alert);
     resetCams(alert);
     renderOverlayText(alert);
-    $('ovDeps').textContent = M.departmentsLabel(alert.departments, 8);
+    const ncC = M.ncCommunesLabel ? M.ncCommunesLabel(alert, 10) : '';
+    $('ovDeps').textContent = M.departmentsLabel(alert.departments, 8) + (ncC ? ` · Nouvelle-Calédonie : ${ncC}` : '');
     // Tremblement de terre : intensité (shindo), magnitude et épicentre.
     const quake = [];
     const badge = (s, title) => {

@@ -6,3 +6,4 @@
 - **Vidéo du signal de test** : une alerte envoyée avec « Vidéo du signal de test » montre la vidéo du signal de test M-Alert en plein écran, avec le son, jusqu'à la fin (application et OBS).
 - **OBS : sons des alertes corrigés** : les fichiers son (tsunami.mp3…) étaient introuvables depuis l'incrustation OBS, qui jouait la sirène de secours à la place.
 - **OBS : « Rapport final » réduit** avec l'écran réduit, à sa place dans l'image réduite.
+- **Nouvelle-Calédonie par communes** : une alerte peut ne viser que quelques communes de la Nouvelle-Calédonie (comme la vigilance de Météo-France) ; seules ces communes sont colorées sur la carte et nommées dans l'alerte, et un appareil dont la position est connue dans une autre commune ne la reçoit pas.

@@ -108,6 +108,8 @@
       alertLevels: {},    // code -> niveau d'alerte M-Alert le plus élevé
       highlighted: new Set(),
       selected: new Set(),
+      ncSelected: new Set(), // communes de Nouvelle-Calédonie choisies (vide : toute la Nouvelle-Calédonie)
+      communeLevels: {},     // commune de Nouvelle-Calédonie -> niveau d'alerte (alertes sur quelques communes)
     };
     const layers = {};    // code -> layer
     const blinking = new Map(); // départements ajoutés qui clignotent : code -> fin (ms)
@@ -195,7 +197,21 @@
 
     // Nouvelle-Calédonie par communes (contours data.gouv.nc) : dessinées dans l'encart à la place du
     // bloc « 988 », de la couleur de la Nouvelle-Calédonie (vigilance et alertes de 988), nom de la
-    // commune au survol ; un clic choisit la Nouvelle-Calédonie (988).
+    // commune au survol. Un clic choisit la commune (onCommuneClick, sender) ou la Nouvelle-Calédonie.
+    // Alerte sur quelques communes (ncCommunes) : seules ces communes prennent sa couleur.
+    function ncStyle(feature) {
+      const st = styleFor('988');
+      const code = feature.properties.code;
+      const s = { ...st, weight: st.weight > 1.5 ? st.weight : 0.6 };
+      if (state.ncSelected.size && state.selected.has('988')) {
+        if (state.ncSelected.has(code)) Object.assign(s, { color: '#22d3ee', weight: 2.5, dashArray: '6 4' });
+        else Object.assign(s, { color: '#0b1220', weight: 0.6, dashArray: null });
+      }
+      const lv = state.communeLevels[code];
+      const vigLevel = (state.vigilance['988'] || {}).level || 0;
+      if (lv && lv >= vigLevel && LEVELS[lv]) s.fillColor = LEVELS[lv].color;
+      return s;
+    }
     const ncData = window.MALERT_NC_COMMUNES && window.MALERT_NC_COMMUNES.features ? window.MALERT_NC_COMMUNES : null;
     let ncLayer = null;
     if (ncData && layers['988']) {
@@ -203,15 +219,18 @@
       layers['988']._ncHidden = true;
       const moved = { ...ncData, features: ncData.features.map((f) => ({ ...f, geometry: { ...f.geometry, coordinates: f.geometry.coordinates.map((poly) => poly.map((ring) => ring.map(([lon, lat]) => toMap(lat, lon).reverse()))) } })) };
       ncLayer = L.geoJSON(moved, {
-        style: () => ({ ...styleFor('988'), weight: 0.6 }),
+        style: ncStyle,
         onEachFeature: (feature, layer) => {
           layer.bindTooltip(() => {
             const base = options.tooltip ? options.tooltip('988', 'Nouvelle-Calédonie') : 'Nouvelle-Calédonie';
             return `<b>${M.escapeHtml(feature.properties.nom)}</b> · ${base}`;
           }, { sticky: true, direction: 'top', className: 'dep-tooltip', offset: [0, -8] });
           layer.on('mouseover', () => layer.setStyle({ weight: 2, color: '#ffffff' }));
-          layer.on('mouseout', () => layer.setStyle({ ...styleFor('988'), weight: 0.6 }));
-          layer.on('click', (e) => { if (options.onDepartmentClick) options.onDepartmentClick('988', 'Nouvelle-Calédonie', e); });
+          layer.on('mouseout', () => layer.setStyle(ncStyle(feature)));
+          layer.on('click', (e) => {
+            if (options.onCommuneClick) options.onCommuneClick(feature.properties.code, feature.properties.nom, e);
+            else if (options.onDepartmentClick) options.onDepartmentClick('988', 'Nouvelle-Calédonie', e);
+          });
         },
       }).addTo(map);
     }
@@ -219,8 +238,10 @@
     refreshLayer = (code) => {
       if (code === '988' && layers['988'] && layers['988']._ncHidden) {
         const st = styleFor('988');
-        layers['988'].setStyle({ ...st, fillOpacity: 0, opacity: st.dashArray ? st.opacity : 0 });
-        if (ncLayer) ncLayer.setStyle({ ...st, weight: st.weight > 1.5 ? st.weight : 0.6 });
+        // Quelques communes choisies : leur contour seulement, pas celui de toute la Nouvelle-Calédonie.
+        const partial = state.ncSelected.size && state.selected.has('988');
+        layers['988'].setStyle({ ...st, fillOpacity: 0, opacity: st.dashArray && !partial ? st.opacity : 0 });
+        if (ncLayer) ncLayer.setStyle(ncStyle);
         return;
       }
       baseRefresh(code);
@@ -272,8 +293,9 @@
     function applyAlerts() {
       const levels = {};
       const tsunami = {};
+      const communeLevels = {};
       for (const a of state.alerts || []) {
-        const codes = a.departments.includes('ALL') ? Object.keys(layers) : a.departments;
+        let codes = a.departments.includes('ALL') ? Object.keys(layers) : a.departments;
         // Tsunami et vagues-submersion : la côte est colorée, pas le département.
         const coastal = a.category === 'tsunami' || ((a.category || 'meteo') === 'meteo' && COASTAL_PHENOMENA.has(Number(a.phenomenon)));
         const target = coastal ? tsunami : levels;
@@ -294,8 +316,14 @@
           }
           continue;
         }
+        // Nouvelle-Calédonie, alerte sur quelques communes : ces communes seulement.
+        if (!coastal && Array.isArray(a.ncCommunes) && a.ncCommunes.length && codes.includes('988')) {
+          for (const k of a.ncCommunes) communeLevels[k] = Math.max(communeLevels[k] || 0, a.level);
+          codes = codes.filter((c) => c !== '988');
+        }
         for (const c of codes) target[c] = Math.max(target[c] || 0, a.level);
       }
+      state.communeLevels = communeLevels;
       const vigCoast = {};
       for (const [c, v] of Object.entries(state.vigilance || {})) {
         const ph = (v.phenomena || []).find((p) => COASTAL_PHENOMENA.has(p.id));
@@ -773,6 +801,12 @@
 
       setSelected(codes) {
         state.selected = new Set(codes || []);
+        refreshAll();
+      },
+
+      /** Communes de Nouvelle-Calédonie choisies (sender) : vide = toute la Nouvelle-Calédonie. */
+      setSelectedCommunes(codes) {
+        state.ncSelected = new Set(codes || []);
         refreshAll();
       },
 

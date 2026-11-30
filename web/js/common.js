@@ -708,6 +708,31 @@
     return `${names.slice(0, max).join(', ')} et ${names.length - max} autre(s)`;
   }
 
+  /**
+   * Alerte sur quelques communes de Nouvelle-Calédonie et position connue : vrai si la position est
+   * dans l'une de ces communes, faux si elle est dans une autre commune, null si elle n'est dans
+   * aucune (hors Nouvelle-Calédonie, ou alerte sans communes).
+   */
+  function inNcCommunes(alert, pos) {
+    const list = alert && Array.isArray(alert.ncCommunes) ? alert.ncCommunes : [];
+    const feats = (typeof window !== 'undefined' && window.MALERT_NC_COMMUNES && window.MALERT_NC_COMMUNES.features) || [];
+    if (!list.length || !feats.length || !pos || typeof pos.lat !== 'number') return null;
+    for (const f of feats) {
+      const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+      if (polys.some((poly) => inPolygon(pos.lat, pos.lon, poly[0].map(([x, y]) => [y, x])))) return list.includes(f.properties.code);
+    }
+    return null;
+  }
+
+  /** Noms des communes de Nouvelle-Calédonie d'une alerte sur quelques communes (ncCommunes), ou ''. */
+  function ncCommunesLabel(alert, max = 6) {
+    const list = alert && Array.isArray(alert.ncCommunes) ? alert.ncCommunes : [];
+    if (!list.length) return '';
+    const feats = (typeof window !== 'undefined' && window.MALERT_NC_COMMUNES && window.MALERT_NC_COMMUNES.features) || [];
+    const names = list.map((c) => (feats.find((f) => f.properties.code === c) || { properties: { nom: c } }).properties.nom).sort((a, b) => a.localeCompare(b, 'fr'));
+    return names.length <= max ? names.join(', ') : `${names.slice(0, max).join(', ')} et ${names.length - max} autre(s)`;
+  }
+
   function isActive(alert) {
     return alert && !alert.cancelledAt && new Date(alert.expiresAt).getTime() > Date.now();
   }
@@ -836,7 +861,7 @@
     FIRE_PHENOMENON, FIRE_TYPES, FIRE_ADVICE, fireSummary, quakeMethod, quakeMethodTag, QUAKE_METHODS, seaObsText, riverStationText, riverObsText, isFloodAlert, webcamKind, heightText, heightParts, arrivalFix, POLLUTION_TYPES, POLLUTANTS, pollutionSummary, forecastOriginText,
     escapeHtml, formatDateTime, formatTime, relativeTime, clockText,
     TIME_ZONES, chosenTimeZone, setTimeZone, timeZone, timeZoneLabel, allTimeZones, deviceTimeZone, zonedInstant, toLocalInput, fromLocalInput, zonedDate, forecastTime,
-    departmentList, departmentName, departmentsLabel, isActive,
+    departmentList, departmentName, departmentsLabel, ncCommunesLabel, inNcCommunes, isActive,
     storage, toWsUrl, normalizeServerUrl,
   };
 
