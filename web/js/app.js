@@ -1674,10 +1674,38 @@
     const close = () => box.remove();
     v.addEventListener('ended', close);
     v.addEventListener('error', close);
+    // Applications mobiles : au moment du signal dans la vidéo (« Émission en cours du signal… »,
+    // 19 s), alerte d'urgence de test avec le son « Alerte mobile ».
+    const mobileApp = Boolean(window.MAlertMobile) || document.documentElement.classList.contains('mobile-app');
+    let tested = false;
+    if (mobileApp) {
+      v.addEventListener('timeupdate', () => {
+        if (tested || v.currentTime < 19.2) return;
+        tested = true;
+        mobileTestAlert(alert, box);
+      });
+    }
     box.appendChild(v);
     document.body.appendChild(box);
     // Son bloqué par le navigateur (aucun clic encore) : la vidéo démarre sans le son.
     v.play().catch(() => { v.muted = true; v.play().catch(close); });
+  }
+
+  /** Alerte d'urgence de test (mobile), pendant la vidéo du test à chaque mois. */
+  const TEST_TEXT = 'Ceci est un test fait à chaque fois pour vérifier si les alertes reçues fonctionnent.';
+  function mobileTestAlert(alert, box) {
+    try { window.MAlertSound.play({ level: 3, category: 'meteo' }, { file: 'alerte-mobile', volume: settings.volume, loop: false }); } catch (_) { /* son indisponible */ }
+    vibrate(4);
+    systemNotification('TEST TEST TEST', TEST_TEXT, { tag: `monthly-${alert.id}`, urgent: true, level: 3, sound: 'alerte-mobile' });
+    // Fenêtre d'alerte d'urgence par-dessus la vidéo.
+    const pop = document.createElement('div');
+    pop.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(88vw,420px);background:#fff;color:#111;border-radius:16px;padding:18px 18px 12px;box-shadow:0 10px 40px rgba(0,0,0,.6);font-family:system-ui,sans-serif;z-index:2';
+    pop.innerHTML = `<div style="font-weight:800;font-size:13px;color:#b91c1c;letter-spacing:.04em">⚠️ ALERTE D'URGENCE · M-Alert</div>
+      <div style="font-weight:800;font-size:20px;margin:6px 0">TEST TEST TEST</div>
+      <div style="font-size:15px;line-height:1.35">${escapeHtml(TEST_TEXT)}</div>
+      <div style="text-align:right;margin-top:10px"><button type="button" style="border:0;background:none;color:#2563eb;font-weight:700;font-size:16px;padding:6px 10px">OK</button></div>`;
+    pop.querySelector('button').addEventListener('click', () => pop.remove());
+    box.appendChild(pop);
   }
 
   function trigger(alert, { updated, ring } = {}) {

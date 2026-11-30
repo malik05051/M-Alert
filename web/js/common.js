@@ -68,6 +68,7 @@
     greve: { name: 'Grève', icon: '📢' },
     blocus: { name: 'Blocus / manifestation', icon: '🚧' },
     missile: { name: 'Missile', icon: '🚀' },
+    testmensuel: { name: 'Test à chaque mois', icon: '📺' }, // vidéo du signal de test et alerte d'urgence sur mobile
   };
 
   // Consignes types inspirées des recommandations officielles (préfectures, ARS, ministère des Affaires étrangères).

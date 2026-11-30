@@ -270,9 +270,11 @@
         const g = state.vicGeo[id];
         if (!g) continue;
         const lv = state.sectionLevels[id];
-        L.polyline(g.latlngs, { pane: 'vicalert', color: '#0b1220', weight: 9, opacity: 0.9, interactive: false }).addTo(vicAlertGroup);
-        L.polyline(g.latlngs, { pane: 'vicalert', color: lv ? LEVELS[lv].color : '#22d3ee', weight: 6, opacity: 1, interactive: false, dashArray: state.vicSelected.has(id) ? '8 5' : null }).addTo(vicAlertGroup);
-        if (lv && state.vicSelected.has(id)) L.polyline(g.latlngs, { pane: 'vicalert', color: '#22d3ee', weight: 2, opacity: 1, interactive: false }).addTo(vicAlertGroup);
+        // Même mise en forme que les tronçons en vigilance de la carte Vigicrues (trait de 5, liseré sombre).
+        L.polyline(g.latlngs, { pane: 'vicalert', color: '#0b1220', weight: 7.5, opacity: 0.85, interactive: false }).addTo(vicAlertGroup);
+        L.polyline(g.latlngs, { pane: 'vicalert', color: lv ? LEVELS[lv].color : '#22d3ee', weight: 5, opacity: 1, interactive: false }).addTo(vicAlertGroup);
+        // Tronçon choisi dans le sender : fin trait cyan en pointillés par-dessus.
+        if (lv && state.vicSelected.has(id)) L.polyline(g.latlngs, { pane: 'vicalert', color: '#22d3ee', weight: 2, opacity: 1, dashArray: '6 6', interactive: false }).addTo(vicAlertGroup);
       }
     }
     function keepGeometry(data) {
@@ -652,7 +654,7 @@
           L.polyline(latlngs, { pane: 'vigicrues', color: VIC_COLORS[sec.level] || VIC_COLORS[1], weight: w, opacity: 1, interactive: false }).addTo(vicGroup);
           // Sender : tronçon cliquable (trait large invisible, au-dessus des départements).
           if (options.onSectionClick) {
-            const hit = L.polyline(latlngs, { color: '#000', opacity: 0, weight: 14 }).addTo(vicGroup);
+            const hit = L.polyline(latlngs, { color: '#000', opacity: 0, weight: 20 }).addTo(vicGroup);
             hit.bindTooltip(sec.name || sec.id, { sticky: true, className: 'dep-tooltip' });
             hit.on('click', (e) => { L.DomEvent.stopPropagation(e); options.onSectionClick(sec.id, sec); });
           }
