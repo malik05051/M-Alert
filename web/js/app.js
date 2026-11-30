@@ -1497,7 +1497,8 @@
   // Son d'une alerte. Majeur.mp3 se répète toujours jusqu'à « J'ai compris », sans limite de durée.
   let pendingSound = null; // alerte qui n'a pas pu sonner (son bloqué par le navigateur)
   function alertSound(alert) {
-    if (!soundAllowed(alert)) return;
+    // Signal de test en vidéo : le son est celui de la vidéo.
+    if (alert.signalVideo || !soundAllowed(alert)) return;
     const majeur = window.MAlertSound.soundFile(alert) === 'majeur';
     const max = Number(settings.maxSound ?? 120);
     window.MAlertSound.play(alert, {
@@ -1611,8 +1612,35 @@
     }
   }
 
+  /**
+   * Vidéo du signal de test (alerte avec signalVideo, cochée dans le sender) : plein écran, avec le son,
+   * jusqu'à la fin de la vidéo. Seulement à l'arrivée de l'alerte (pas une alerte vieille de plus de
+   * 3 minutes retrouvée à la reconnexion).
+   */
+  function playSignalVideo(alert) {
+    if (!alert.signalVideo || document.getElementById('signalVideo')) return;
+    if (Date.now() - Date.parse(alert.sentAt || alert.createdAt || 0) > 3 * 60000) return;
+    const box = document.createElement('div');
+    box.id = 'signalVideo';
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#000;display:flex;align-items:center;justify-content:center';
+    const v = document.createElement('video');
+    v.src = 'media/signal-test.mp4';
+    v.playsInline = true;
+    v.setAttribute('playsinline', '');
+    v.style.cssText = 'width:100%;height:100%;object-fit:contain';
+    v.volume = Math.max(0, Math.min(1, Number(settings.volume ?? 0.8)));
+    const close = () => box.remove();
+    v.addEventListener('ended', close);
+    v.addEventListener('error', close);
+    box.appendChild(v);
+    document.body.appendChild(box);
+    // Son bloqué par le navigateur (aucun clic encore) : la vidéo démarre sans le son.
+    v.play().catch(() => { v.muted = true; v.play().catch(close); });
+  }
+
   function trigger(alert, { updated, ring } = {}) {
     if (seen.has(alert.id)) return;
+    if (alert.signalVideo && !alert.silent) playSignalVideo(alert);
     // Une relance (demandée par M-Alert) sonne même si l'alerte est silencieuse.
     if (ring) alert = { ...alert, silent: false };
     // Alerte silencieuse : visible sur la carte et dans la liste, sans son, fenêtre ni notification.

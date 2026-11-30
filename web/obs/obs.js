@@ -1028,7 +1028,31 @@
     notes.style.bottom = br && br.height && br.right > window.innerWidth * 0.6 ? `${Math.round(window.innerHeight - br.top + window.innerHeight * 0.015)}px` : '';
   }
 
+  /**
+   * Vidéo du signal de test (alerte avec signalVideo) : plein écran par-dessus tout, jusqu'à la fin.
+   * Seulement dans l'incrustation principale (pas les calques fond / bandeau), avec le son si sound=1.
+   */
+  function signalVideo(a) {
+    if (!a.signalVideo || fondLayer || bannerLayer || document.getElementById('signalVideo')) return;
+    if (Date.now() - Date.parse(a.createdAt || 0) > 3 * 60000) return;
+    const box = document.createElement('div');
+    box.id = 'signalVideo';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#000';
+    const v = document.createElement('video');
+    v.src = '../media/signal-test.mp4';
+    v.muted = !sound;
+    v.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block';
+    const close = () => box.remove();
+    v.addEventListener('ended', close);
+    v.addEventListener('error', close);
+    box.appendChild(v);
+    document.body.appendChild(box);
+    v.play().catch(() => { v.muted = true; v.play().catch(close); });
+  }
+
   function arrived(a) {
+    // Signal de test en vidéo : montré même si les alertes de test sont masquées (tests=0).
+    if (a.signalVideo && M.isActive(a) && !a.pending && !a.silent) signalVideo(a);
     if (!wanted(a)) return;
     if (a.id !== forcedId) forcedId = null; // nouvelle alerte : elle passe devant celle montrée à la main
     // Séisme : « Alerte de tremblement de terre » en haut pendant 3 secondes.
@@ -1051,7 +1075,7 @@
     shownId = a.id;
     shownAt = Date.now();
     markFirst(a.id);
-    if (sound && !fondLayer && !bannerLayer && window.MAlertSound) {
+    if (sound && !fondLayer && !bannerLayer && window.MAlertSound && !a.signalVideo) {
       const S = window.MAlertSound;
       clearTimeout(arrived.soundTimer);
       if (a.category === 'seisme') {

@@ -46,7 +46,12 @@
   let soundBase = '';
   function setServer(url) { soundBase = String(url || '').replace(/\/+$/, ''); }
   const isCustom = (f) => /^custom:[a-z0-9]{4,24}$/.test(String(f || ''));
-  const srcOf = (name) => (isCustom(name) ? `${soundBase}/api/sounds/${String(name).slice(7)}.mp3` : `sounds/${name}.mp3`);
+  // Dossier des sons à côté de js/ (et non de la page) : l'incrustation OBS est dans obs/, où
+  // « sounds/… » n'existe pas (le son de secours synthétique était joué à la place).
+  const SOUND_DIR = (() => {
+    try { return document.currentScript && document.currentScript.src ? new URL('../sounds/', document.currentScript.src).href : 'sounds/'; } catch (_) { return 'sounds/'; }
+  })();
+  const srcOf = (name) => (isCustom(name) ? `${soundBase}/api/sounds/${String(name).slice(7)}.mp3` : `${SOUND_DIR}${name}.mp3`);
   const playable = (f) => SOUND_FILES.includes(f) || isCustom(f);
 
   function loadBuffer(name) {

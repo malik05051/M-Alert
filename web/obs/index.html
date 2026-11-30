@@ -170,7 +170,8 @@
     body.show-final #quakeFinal { display: block; }
     /* Sous le texte du haut : écran réduit, ou texte en haut seul possible (textTop=1). */
     body.reduced #quakeFinal, body.text-top #quakeFinal { top: 19.5vh; }
-    body.reduced #quakeFinal { right: 11.5vw; } /* dans l'image réduite */
+    /* Écran réduit : « Rapport final » réduit comme l'image (80 %), à sa place dans l'image réduite. */
+    body.reduced #quakeFinal { right: 12.4vw; top: 21.4vh; font-size: 3.2vh; padding: .5vh 1.3vw; border-width: .28vh; }
     #quakeNotes { position: fixed; right: 3vw; bottom: 4vh; display: flex; flex-direction: column; align-items: flex-end; gap: 1.2vh; font-family: "Noto Sans", "Segoe UI", Arial, sans-serif; }
     #quakeNotes > div { display: none; }
     body.show-seavar #quakeNotes .qn-sea { display: block; background: rgba(18,20,28,.84); color: #fff; font-weight: 700; font-size: 4.6vh; line-height: 1.25; padding: .9vh 1.8vw; border-radius: .4vh; }
@@ -219,14 +220,14 @@
   <div id="webcam"><div class="wc-view"><img alt="" referrerpolicy="no-referrer"><iframe title="Webcam" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe></div><div class="wc-cap"><span></span><span>Webcam : Windy.com</span></div></div>
   <div id="evac"><div class="evac" id="evacIn"></div></div>
   <div id="status"></div>
-  <script src="../config.js?v=3.3.0-7"></script>
-  <script src="../data/departements.js?v=3.3.0-7"></script>
-  <script src="../data/nc-communes.js?v=3.3.0-7"></script>
-  <script src="../data/cotes.js?v=3.3.0-7"></script>
-  <script src="../js/version.js?v=3.3.0-7"></script>
-  <script src="../js/common.js?v=3.3.0-7"></script>
-  <script src="../js/sound.js?v=3.3.0-7"></script>
-  <script src="../js/banner.js?v=3.3.0-7"></script>
-  <script src="obs.js?v=3.3.0-7"></script>
+  <script src="../config.js?v=3.3.0-8"></script>
+  <script src="../data/departements.js?v=3.3.0-8"></script>
+  <script src="../data/nc-communes.js?v=3.3.0-8"></script>
+  <script src="../data/cotes.js?v=3.3.0-8"></script>
+  <script src="../js/version.js?v=3.3.0-8"></script>
+  <script src="../js/common.js?v=3.3.0-8"></script>
+  <script src="../js/sound.js?v=3.3.0-8"></script>
+  <script src="../js/banner.js?v=3.3.0-8"></script>
+  <script src="obs.js?v=3.3.0-8"></script>
 </body>
 </html>
