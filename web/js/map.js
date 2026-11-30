@@ -110,6 +110,9 @@
       selected: new Set(),
       ncSelected: new Set(), // communes de Nouvelle-Calédonie choisies (vide : toute la Nouvelle-Calédonie)
       communeLevels: {},     // commune de Nouvelle-Calédonie -> niveau d'alerte (alertes sur quelques communes)
+      sectionLevels: {},     // tronçon Vigicrues -> niveau d'alerte (alertes crues sur des tronçons)
+      vicGeo: {},            // tronçon Vigicrues -> { name, latlngs } (tracés connus)
+      vicSelected: new Set(), // tronçons choisis dans le sender
     };
     const layers = {};    // code -> layer
     const blinking = new Map(); // départements ajoutés qui clignotent : code -> fin (ms)
@@ -254,6 +257,29 @@
     const vicGroup = L.layerGroup().addTo(map);
     const zoneGroup = L.layerGroup().addTo(map); // zones des alertes géolocalisées
     const drawGroup = L.layerGroup().addTo(map); // zone en cours de dessin (sender)
+    // Alertes crues sur des tronçons : tronçons de la couleur de l'alerte, au-dessus de la carte Vigicrues.
+    const vicAlertPane = map.createPane('vicalert');
+    vicAlertPane.style.zIndex = 462;
+    vicAlertPane.style.pointerEvents = 'none';
+    const vicAlertGroup = L.layerGroup().addTo(map);
+    function drawSectionAlerts() {
+      vicAlertGroup.clearLayers();
+      const ids = Object.keys(state.sectionLevels).sort((a, b) => state.sectionLevels[a] - state.sectionLevels[b]);
+      const sel = [...state.vicSelected].filter((id) => !state.sectionLevels[id]);
+      for (const id of [...ids, ...sel]) {
+        const g = state.vicGeo[id];
+        if (!g) continue;
+        const lv = state.sectionLevels[id];
+        L.polyline(g.latlngs, { pane: 'vicalert', color: '#0b1220', weight: 9, opacity: 0.9, interactive: false }).addTo(vicAlertGroup);
+        L.polyline(g.latlngs, { pane: 'vicalert', color: lv ? LEVELS[lv].color : '#22d3ee', weight: 6, opacity: 1, interactive: false, dashArray: state.vicSelected.has(id) ? '8 5' : null }).addTo(vicAlertGroup);
+        if (lv && state.vicSelected.has(id)) L.polyline(g.latlngs, { pane: 'vicalert', color: '#22d3ee', weight: 2, opacity: 1, interactive: false }).addTo(vicAlertGroup);
+      }
+    }
+    function keepGeometry(data) {
+      for (const sec of (data && data.sections) || []) {
+        if (sec.lines && sec.lines.length) state.vicGeo[sec.id] = { name: sec.name, latlngs: sec.lines.map((line) => line.map(([lon, lat]) => toMap(lat, lon))) };
+      }
+    }
     const VIC_COLORS = { 1: '#31aa35', 2: VIGILANCE[2].color, 3: VIGILANCE[3].color, 4: VIGILANCE[4].color };
 
     // Cadre et nom de l'encart.
@@ -294,6 +320,7 @@
       const levels = {};
       const tsunami = {};
       const communeLevels = {};
+      const sectionLevels = {};
       for (const a of state.alerts || []) {
         let codes = a.departments.includes('ALL') ? Object.keys(layers) : a.departments;
         // Tsunami et vagues-submersion : la côte est colorée, pas le département.
@@ -321,9 +348,16 @@
           for (const k of a.ncCommunes) communeLevels[k] = Math.max(communeLevels[k] || 0, a.level);
           codes = codes.filter((c) => c !== '988');
         }
+        // Crues sur des tronçons choisis : les tronçons prennent la couleur, pas les départements.
+        if (!coastal && Number(a.phenomenon) === 4 && (a.category || 'meteo') === 'meteo' && Array.isArray(a.vicSections) && a.vicSections.length) {
+          for (const id of a.vicSections) sectionLevels[id] = Math.max(sectionLevels[id] || 0, a.level);
+          continue;
+        }
         for (const c of codes) target[c] = Math.max(target[c] || 0, a.level);
       }
       state.communeLevels = communeLevels;
+      state.sectionLevels = sectionLevels;
+      drawSectionAlerts();
       const vigCoast = {};
       for (const [c, v] of Object.entries(state.vigilance || {})) {
         const ph = (v.phenomena || []).find((p) => COASTAL_PHENOMENA.has(p.id));
@@ -607,6 +641,7 @@
        */
       setVigicrues(data) {
         vicGroup.clearLayers();
+        if (data) { keepGeometry(data); drawSectionAlerts(); }
         if (!data || !Array.isArray(data.sections)) return;
         const list = data.sections.slice().sort((x, y) => x.level - y.level);
         for (const sec of list) {
@@ -615,7 +650,25 @@
           const w = sec.level >= 2 ? 5 : 2.5;
           if (sec.level >= 2) L.polyline(latlngs, { pane: 'vigicrues', color: '#0b1220', weight: w + 2.5, opacity: 0.85, interactive: false }).addTo(vicGroup);
           L.polyline(latlngs, { pane: 'vigicrues', color: VIC_COLORS[sec.level] || VIC_COLORS[1], weight: w, opacity: 1, interactive: false }).addTo(vicGroup);
+          // Sender : tronçon cliquable (trait large invisible, au-dessus des départements).
+          if (options.onSectionClick) {
+            const hit = L.polyline(latlngs, { color: '#000', opacity: 0, weight: 14 }).addTo(vicGroup);
+            hit.bindTooltip(sec.name || sec.id, { sticky: true, className: 'dep-tooltip' });
+            hit.on('click', (e) => { L.DomEvent.stopPropagation(e); options.onSectionClick(sec.id, sec); });
+          }
         }
+      },
+
+      /** Tracés des tronçons Vigicrues (pour les alertes crues sur des tronçons, en carte de vigilance aussi). */
+      setRiverGeometry(data) {
+        keepGeometry(data);
+        drawSectionAlerts();
+      },
+
+      /** Tronçons choisis dans le sender (alerte crues). */
+      setSelectedSections(ids) {
+        state.vicSelected = new Set(ids || []);
+        drawSectionAlerts();
       },
 
       /**

@@ -7,3 +7,5 @@
 - **OBS : sons des alertes corrigés** : les fichiers son (tsunami.mp3…) étaient introuvables depuis l'incrustation OBS, qui jouait la sirène de secours à la place.
 - **OBS : « Rapport final » réduit** avec l'écran réduit, à sa place dans l'image réduite.
 - **Nouvelle-Calédonie par communes** : une alerte peut ne viser que quelques communes de la Nouvelle-Calédonie (comme la vigilance de Météo-France) ; seules ces communes sont colorées sur la carte et nommées dans l'alerte, et un appareil dont la position est connue dans une autre commune ne la reçoit pas.
+- **Crues sur des tronçons** : une alerte crues peut viser des tronçons de rivières (Vigicrues) ; ce sont eux qui prennent la couleur de l'alerte sur la carte, à la place des départements, et leurs noms sont donnés dans l'alerte.
+- **Filtre des phénomènes de la carte par ordre alphabétique.**

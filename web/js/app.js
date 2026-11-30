@@ -376,6 +376,7 @@
       const res = await fetch(`${M.normalizeServerUrl(settings.serverUrl)}/api/vigicrues?full=1`);
       vicFull = await res.json();
       vicFullAt = Date.now();
+      if (map.setRiverGeometry) map.setRiverGeometry(vicFull);
       if (mapView.mode === 'vigicrues') refreshMap();
     } catch (_) { /* serveur injoignable : départements seulement */ }
   }
@@ -385,6 +386,8 @@
     map.setVigilance(mapDepartments(p), M.periodDate(p, day));
     map.setAlerts(mapView.mode === 'vigilance' && !mapView.phen ? alerts : alerts.filter(mapWants));
     map.setVigicrues(mapView.mode === 'vigicrues' ? vicFull : null);
+    // Alerte crues sur des tronçons : leurs tracés sont nécessaires même en carte de vigilance.
+    if (!vicFull && alerts.some((a) => Array.isArray(a.vicSections) && a.vicSections.length)) loadVicFull();
     map.setHighlighted(shownMine());
     renderIntensities();
     renderMapTools();
@@ -422,8 +425,12 @@
       el = document.createElement('div');
       el.id = 'mapTools';
       el.className = 'map-tools';
-      const opts = [['', 'Tous les phénomènes'], ...METEO_PHENOMENA.filter(([id]) => Number(id) > 0).map(([id, ph]) => [`ph:${id}`, `${ph.icon} ${ph.name}`]),
-        ...Object.entries(M.CATEGORIES).filter(([k]) => k !== 'meteo').map(([k, c]) => [`cat:${k}`, `${c.icon} ${c.name}`])];
+      // Phénomènes et catégories par ordre alphabétique (nom sans l'icône, dans la langue affichée).
+      const tr = (x) => (window.MAlertI18n && window.MAlertI18n.t ? window.MAlertI18n.t(x) : x);
+      const named = [...METEO_PHENOMENA.filter(([id]) => Number(id) > 0).map(([id, ph]) => [`ph:${id}`, ph.icon, ph.name]),
+        ...Object.entries(M.CATEGORIES).filter(([k]) => k !== 'meteo').map(([k, c]) => [`cat:${k}`, c.icon, c.name])]
+        .sort((a, b) => tr(a[2]).localeCompare(tr(b[2]), undefined, { sensitivity: 'base' }));
+      const opts = [['', 'Tous les phénomènes'], ...named.map(([v, icon, name]) => [v, `${icon} ${name}`])];
       el.innerHTML = `<div class="seg map-mode" role="tablist" aria-label="Carte">
           <button type="button" data-map-mode="vigilance">Vigilance</button><button type="button" data-map-mode="vigicrues" title="Vigilance crues par rivière (Vigicrues)">Vigicrues</button>
         </div>
@@ -1360,7 +1367,9 @@
     resetCams(alert);
     renderOverlayText(alert);
     const ncC = M.ncCommunesLabel ? M.ncCommunesLabel(alert, 10) : '';
-    $('ovDeps').textContent = M.departmentsLabel(alert.departments, 8) + (ncC ? ` · Nouvelle-Calédonie : ${ncC}` : '');
+    // Crues sur des tronçons : noms des tronçons (si les tracés Vigicrues sont chargés).
+    const secs = Array.isArray(alert.vicSections) && vicFull ? alert.vicSections.map((id) => ((vicFull.sections || []).find((x) => x.id === id) || {}).name).filter(Boolean) : [];
+    $('ovDeps').textContent = M.departmentsLabel(alert.departments, 8) + (ncC ? ` · Nouvelle-Calédonie : ${ncC}` : '') + (secs.length ? ` · Tronçons : ${secs.slice(0, 6).join(', ')}${secs.length > 6 ? ` et ${secs.length - 6} autre(s)` : ''}` : '');
     // Tremblement de terre : intensité (shindo), magnitude et épicentre.
     const quake = [];
     const badge = (s, title) => {
