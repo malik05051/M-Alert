@@ -1664,7 +1664,14 @@
    */
   function playSignalVideo(alert) {
     if (!alert.signalVideo || document.getElementById('signalVideo')) return;
-    if (Date.now() - Date.parse(alert.sentAt || alert.createdAt || 0) > 3 * 60000) return;
+    const age = Date.now() - Date.parse(alert.sentAt || alert.createdAt || 0);
+    if (age > 3 * 60000) return;
+    // Applications mobiles : pas de vidéo (elle s'entendait application fermée) ; seulement l'alerte
+    // d'urgence de test, au moment où le signal passe dans la vidéo (19 s après l'envoi).
+    if (Boolean(window.MAlertMobile) || document.documentElement.classList.contains('mobile-app')) {
+      setTimeout(() => mobileTestAlert(alert, document.body), Math.max(0, 19200 - age));
+      return;
+    }
     const box = document.createElement('div');
     box.id = 'signalVideo';
     box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#000;display:flex;align-items:center;justify-content:center';
@@ -1702,7 +1709,7 @@
     systemNotification('TEST TEST TEST', TEST_TEXT, { tag: `monthly-${alert.id}`, urgent: true, level: 3, sound: 'alerte-mobile' });
     // Fenêtre d'alerte d'urgence par-dessus la vidéo.
     const pop = document.createElement('div');
-    pop.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(88vw,420px);background:#fff;color:#111;border-radius:16px;padding:18px 18px 12px;box-shadow:0 10px 40px rgba(0,0,0,.6);font-family:system-ui,sans-serif;z-index:2';
+    pop.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(88vw,420px);background:#fff;color:#111;border-radius:16px;padding:18px 18px 12px;box-shadow:0 10px 40px rgba(0,0,0,.6);font-family:system-ui,sans-serif;z-index:99999';
     pop.innerHTML = `<div style="font-weight:800;font-size:13px;color:#b91c1c;letter-spacing:.04em">⚠️ ALERTE D'URGENCE · M-Alert</div>
       <div style="font-weight:800;font-size:20px;margin:6px 0">TEST TEST TEST</div>
       <div style="font-size:15px;line-height:1.35">${escapeHtml(TEST_TEXT)}</div>
