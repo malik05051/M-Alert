@@ -697,13 +697,16 @@
   departmentList().forEach((d) => { NAMES[d.code] = d.nom; });
 
   function departmentName(code) {
-    if (code === 'ALL') return 'Toute la France et la Nouvelle-Calédonie';
+    if (code === 'ALL') return 'Toute la France';
     return NAMES[code] ? `${NAMES[code]} (${code})` : code;
   }
 
   function departmentsLabel(codes, max = 4) {
     if (!codes || !codes.length) return '';
-    if (codes.includes('ALL')) return 'Toute la France et la Nouvelle-Calédonie';
+    if (codes.includes('ALL')) return 'Toute la France';
+    // Tous les départements de métropole : « France métropolitaine » (et la Nouvelle-Calédonie à part).
+    const metro = departmentList().map((d) => d.code).filter((c) => c !== '988');
+    if (metro.length && metro.every((c) => codes.includes(c))) return codes.includes('988') ? 'Toute la France' : 'France métropolitaine';
     const names = codes.map(departmentName);
     if (names.length <= max) return names.join(', ');
     return `${names.slice(0, max).join(', ')} et ${names.length - max} autre(s)`;
