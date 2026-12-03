@@ -178,13 +178,17 @@ final class AlertListener: NSObject, CLLocationManagerDelegate, URLSessionWebSoc
     }
 
     private func startLocation() {
+        // Pas de pastille de localisation (Dynamic Island, barre d'état) : localisation continue
+        // seulement avec l'autorisation « Toujours », la seule qui permet de masquer l'indicateur, et
+        // plus de session d'activité en arrière-plan (CLBackgroundActivitySession l'affiche toujours).
+        // Avec « Pendant l'utilisation », le son silencieux garde seul l'application active.
+        if #available(iOS 17.0, *) { (bgSession as? CLBackgroundActivitySession)?.invalidate(); bgSession = nil }
+        guard location.authorizationStatus == .authorizedAlways else { return }
         location.allowsBackgroundLocationUpdates = true
         location.showsBackgroundLocationIndicator = false
         location.startUpdatingLocation()
-        // iOS 17+ : session d'activité en arrière-plan, qui demande à iOS de garder l'application active.
-        if #available(iOS 17.0, *), bgSession == nil { bgSession = CLBackgroundActivitySession() }
         // Relance de l'application par iOS après un déplacement important, si elle a été arrêtée.
-        if location.authorizationStatus == .authorizedAlways { location.startMonitoringSignificantLocationChanges() }
+        location.startMonitoringSignificantLocationChanges()
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

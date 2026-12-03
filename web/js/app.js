@@ -1666,39 +1666,65 @@
     if (!alert.signalVideo || document.getElementById('signalVideo')) return;
     const age = Date.now() - Date.parse(alert.sentAt || alert.createdAt || 0);
     if (age > 3 * 60000) return;
-    // Applications mobiles : pas de vidéo (elle s'entendait application fermée) ; seulement l'alerte
-    // d'urgence de test, au moment où le signal passe dans la vidéo (19 s après l'envoi).
-    if (Boolean(window.MAlertMobile) || document.documentElement.classList.contains('mobile-app')) {
-      setTimeout(() => mobileTestAlert(alert, document.body), Math.max(0, 19200 - age));
-      return;
-    }
+    // Applications mobiles : pas de vidéo (elle s'entendait application fermée). L'alerte d'urgence
+    // de test (« TEST TEST TEST », son « Alerte mobile ») est envoyée par le serveur 19 s après la
+    // diffusion, au moment du signal dans la vidéo : elle arrive aussi application fermée.
+    if (Boolean(window.MAlertMobile) || document.documentElement.classList.contains('mobile-app')) return;
     const box = document.createElement('div');
     box.id = 'signalVideo';
     box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#000;display:flex;align-items:center;justify-content:center';
-    const v = document.createElement('video');
-    v.src = 'media/signal-test.mp4';
-    v.playsInline = true;
-    v.setAttribute('playsinline', '');
-    v.style.cssText = 'width:100%;height:100%;object-fit:contain';
+    // Élément vidéo débloqué au premier geste (Safari iOS ne joue le son d'une vidéo lancée sans geste
+    // que si ce même élément a déjà été lancé par un geste).
+    const v = signalVideoEl();
+    v.currentTime = 0;
+    v.muted = false;
     v.volume = Math.max(0, Math.min(1, Number(settings.volume ?? 0.8)));
-    const close = () => box.remove();
-    v.addEventListener('ended', close);
-    v.addEventListener('error', close);
-    // Applications mobiles : au moment du signal dans la vidéo (« Émission en cours du signal… »,
-    // 19 s), alerte d'urgence de test avec le son « Alerte mobile ».
-    const mobileApp = Boolean(window.MAlertMobile) || document.documentElement.classList.contains('mobile-app');
-    let tested = false;
-    if (mobileApp) {
-      v.addEventListener('timeupdate', () => {
-        if (tested || v.currentTime < 19.2) return;
-        tested = true;
-        mobileTestAlert(alert, box);
-      });
-    }
+    const close = () => { v.pause(); v.onended = v.onerror = null; box.remove(); };
+    v.onended = close;
+    v.onerror = close;
     box.appendChild(v);
     document.body.appendChild(box);
-    // Son bloqué par le navigateur (aucun clic encore) : la vidéo démarre sans le son.
-    v.play().catch(() => { v.muted = true; v.play().catch(close); });
+    // Son toujours bloqué (aucun geste encore) : vidéo sans le son, et bouton pour l'activer.
+    v.play().catch(() => {
+      v.muted = true;
+      v.play().catch(close);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = '🔊 Toucher pour activer le son';
+      b.style.cssText = 'position:absolute;left:50%;bottom:8%;transform:translateX(-50%);padding:12px 18px;border-radius:999px;border:0;background:#fff;color:#111;font:700 16px system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.5)';
+      b.addEventListener('click', () => { v.muted = false; v.play().catch(() => {}); b.remove(); });
+      box.appendChild(b);
+    });
+  }
+
+  let signalVid = null;
+  function signalVideoEl() {
+    if (signalVid) return signalVid;
+    signalVid = document.createElement('video');
+    signalVid.src = 'media/signal-test.mp4';
+    signalVid.preload = 'auto';
+    signalVid.playsInline = true;
+    signalVid.setAttribute('playsinline', '');
+    signalVid.setAttribute('webkit-playsinline', '');
+    signalVid.style.cssText = 'width:100%;height:100%;object-fit:contain';
+    return signalVid;
+  }
+  // Premier geste de l'utilisateur (navigateur web, PC) : la vidéo est lancée puis mise en pause tout
+  // de suite, pour qu'un test à chaque mois arrivé plus tard puisse sonner (Safari iOS).
+  if (!window.MAlertMobile && !document.documentElement.classList.contains('mobile-app')) {
+    const prime = () => {
+      document.removeEventListener('pointerdown', prime, true);
+      document.removeEventListener('keydown', prime, true);
+      const v = signalVideoEl();
+      if (document.getElementById('signalVideo')) return;
+      // Avec le son (les 2 premières secondes de la vidéo sont silencieuses) : Safari iOS ne lève
+      // le blocage du son que pour un lancement avec le son.
+      v.muted = false;
+      const p = v.play();
+      if (p && p.then) p.then(() => { v.pause(); v.currentTime = 0; }).catch(() => {});
+    };
+    document.addEventListener('pointerdown', prime, true);
+    document.addEventListener('keydown', prime, true);
   }
 
   /** Alerte d'urgence de test (mobile), pendant la vidéo du test à chaque mois. */
