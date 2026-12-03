@@ -2552,7 +2552,7 @@
       level,
       phenomenon: 3,
       title: 'Ceci est un test d\'alerte M-Alert',
-      description: 'Aucune action n\'est requise. Ce test vérifie le son, l\'affichage et les notifications sur votre appareil.',
+      description: 'Aucune action est requise. Ce test vérifie le son, l\'affichage et les notifications sur votre appareil.',
       instructions: '',
       departments: [dep],
       test: true,

@@ -24,7 +24,7 @@ obs = obslua
 
 local SOURCE_NAME = "M-Alert"
 -- Version de la page (adresse changée à chaque version : OBS ne garde pas l'ancienne en cache).
-local PAGE_VERSION = "3.3.1"
+local PAGE_VERSION = "3.3.1-1"
 local DEFAULT_BASE = "https://malik05051.github.io/M-Alert/obs/"
 -- Écran réduit (comme la NHK) : scène où OBS passe pendant une alerte, et sa source de fond.
 local ALERT_SCENE = "M-Alert (alerte)"
@@ -494,7 +494,7 @@ local function apply(st, demo)
   ensure_manual(st, demo)
   obs.script_log(obs.LOG_INFO, "M-Alert : incrustation " .. url)
   if demo == nil then
-    obs.script_log(obs.LOG_INFO, "M-Alert : la source reste transparente tant qu'aucune alerte n'est en cours (« Aperçu » pour un exemple).")
+    obs.script_log(obs.LOG_INFO, "M-Alert : la source reste transparente tant qu'aucune alerte est en cours (« Aperçu » pour un exemple).")
   end
 end
 
