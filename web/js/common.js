@@ -181,6 +181,18 @@
     7: { color: '#7e22ce', text: '#fff' },
   };
   const SHINDO_ORDER = ['0', '1', '2', '3', '4', '5-', '5+', '6-', '6+', '7'];
+  // Équivalent approché sur l'échelle de Mercalli modifiée (MMI), d'après le tableau de l'échelle de
+  // l'Agence météorologique du Japon (« Mercalli equivalent (appr.) ») : 4 ≈ V, 5- ≈ VI…
+  const MERCALLI = { 0: 'I', 1: 'II', 2: 'III', 3: 'IV', 4: 'V', '5-': 'VI', '5+': 'VII', '6-': 'VIII', '6+': 'IX', 7: 'X+' };
+  // Échelle d'intensité affichée (réglage de l'utilisateur dans M-Alert) : 'shindo' ou 'mercalli'.
+  let intensityScale = 'shindo';
+  function setIntensityScale(scale) { intensityScale = scale === 'mercalli' ? 'mercalli' : 'shindo'; }
+  /** Intensité affichée sur l'échelle choisie (« 4 » en shindo, « V » en Mercalli). */
+  function intensityLabel(s, scale = intensityScale) {
+    if (s === null || s === undefined || s === '') return '';
+    return scale === 'mercalli' ? (MERCALLI[String(s)] || String(s)) : String(s);
+  }
+  const intensityScaleName = (scale = intensityScale) => (scale === 'mercalli' ? 'Mercalli' : 'shindo');
 
   /** « M6.3 · profondeur 10 km · intensité max 6- » pour un tremblement de terre (vide si rien n'est renseigné). */
   /**
@@ -272,7 +284,7 @@
     if (alert.aftershockOf && typeof alert.aftershockOf.mag === 'number') parts.push(`réplique du M${alert.aftershockOf.mag.toFixed(1)}`);
     if (typeof alert.magnitude === 'number') parts.push(`M${alert.magnitude.toFixed(1)}`);
     if (typeof alert.depth === 'number') parts.push(`profondeur ${alert.depth} km`);
-    if (alert.shindo) parts.push(`intensité max ${alert.shindo} (shindo)`);
+    if (alert.shindo) parts.push(`intensité max ${intensityLabel(alert.shindo)} (${intensityScaleName()})`);
     return parts.join(' · ');
   }
 
@@ -861,7 +873,7 @@
   window.MAlert = {
     appIdentity,
     PHENOMENA, CATEGORIES, CATEGORY_ADVICE, VIGILANCE, LEVELS, ADVICE, vigilanceBadge, periodDate,
-    categoryOf, alertKind, adviceFor, isCritical, inGeoZone, inPolygon, setLevelNames, LEVEL_NAMES, MALERT_LEVELS, levelLabel, untilText, TORNADO_PHENOMENON, EF_LEVEL, isTornado, tornadoSummary, SHINDO, SHINDO_ORDER, quakeSummary, tsunamiSummary, sourceLabel, sourceShort, SOURCES, estimateIntensity, toShindo, CATEGORY_LEVELS, TSUNAMI_LEVELS, specialLevel, levelsKey, isTsunami, alertLevelLabel, alertLevelName,
+    categoryOf, alertKind, adviceFor, isCritical, inGeoZone, inPolygon, setLevelNames, LEVEL_NAMES, MALERT_LEVELS, levelLabel, untilText, TORNADO_PHENOMENON, EF_LEVEL, isTornado, tornadoSummary, SHINDO, SHINDO_ORDER, MERCALLI, setIntensityScale, intensityLabel, intensityScaleName, getIntensityScale: () => intensityScale, quakeSummary, tsunamiSummary, sourceLabel, sourceShort, SOURCES, estimateIntensity, toShindo, CATEGORY_LEVELS, TSUNAMI_LEVELS, specialLevel, levelsKey, isTsunami, alertLevelLabel, alertLevelName,
     FIRE_PHENOMENON, FIRE_TYPES, FIRE_ADVICE, fireSummary, quakeMethod, quakeMethodTag, QUAKE_METHODS, seaObsText, riverStationText, riverObsText, isFloodAlert, webcamKind, heightText, heightParts, arrivalFix, POLLUTION_TYPES, POLLUTANTS, pollutionSummary, forecastOriginText,
     escapeHtml, formatDateTime, formatTime, relativeTime, clockText,
     TIME_ZONES, chosenTimeZone, setTimeZone, timeZone, timeZoneLabel, allTimeZones, deviceTimeZone, zonedInstant, toLocalInput, fromLocalInput, zonedDate, forecastTime,

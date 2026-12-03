@@ -689,6 +689,14 @@ enum Quake {
     }
 
     /// Même disposition dans chaque langue (comme web/js/i18n.js).
+    /// Intensité sur l'échelle choisie dans M-Alert (Mercalli : « V (Mercalli) »), sinon le shindo.
+    static func scaled(_ i: String, settings: [String: Any]) -> String {
+        guard !i.isEmpty, settings["intensityScale"] as? String == "mercalli" else { return i }
+        let mmi = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X+"]
+        if let k = shindo.firstIndex(of: i) { return mmi[k] + " (Mercalli)" }
+        return i
+    }
+
     private static func body(_ l: String, _ i: String) -> String {
         let has = !i.isEmpty
         switch l {
@@ -711,7 +719,8 @@ enum Quake {
         let local = localIntensity(a, settings: settings)
         let intensity = (local != nil && local != "0") ? local! : (a["shindo"] as? String ?? "")
         let strong = Int(num(a["level"]) ?? 1) >= 4 || rank(intensity) >= 5
-        return langs(settings).map { (title: title($0, strong: strong), body: body($0, intensity)) }
+        let shown = scaled(intensity, settings: settings)
+        return langs(settings).map { (title: title($0, strong: strong), body: body($0, shown)) }
     }
 
     /// Alerte annulée (toutes les alertes), deux langues :

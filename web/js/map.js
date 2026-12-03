@@ -482,7 +482,10 @@
 
     function shindoIcon(shindo) {
       const sh = M.SHINDO[shindo] || M.SHINDO[0];
-      const label = String(shindo).replace(/([0-9])([+-])$/, '$1<small>$2</small>');
+      // Échelle choisie dans M-Alert (shindo, ou Mercalli : « V », « VI »…) ; couleur de l'intensité shindo.
+      const label = M.getIntensityScale && M.getIntensityScale() === 'mercalli'
+        ? M.intensityLabel(shindo).replace('+', '<small>+</small>')
+        : String(shindo).replace(/([0-9])([+-])$/, '$1<small>$2</small>');
       return L.divIcon({
         className: 'shindo-pin', iconSize: [22, 22], iconAnchor: [11, 11],
         html: `<span class="shindo-badge" style="background:${sh.color};color:${sh.text}">${label}</span>`,
@@ -739,7 +742,7 @@
        * seulement si elles changent.
        */
       setIntensities(list) {
-        const key = (list || []).map((x) => `${x.code}:${x.shindo}`).join(',');
+        const key = (M.getIntensityScale ? M.getIntensityScale() : '') + (list || []).map((x) => `${x.code}:${x.shindo}`).join(',');
         if (key === intensityKey) return;
         intensityKey = key;
         intensityGroup.clearLayers();

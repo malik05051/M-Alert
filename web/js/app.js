@@ -40,12 +40,14 @@
     quakeMode: 'level', // séismes : 'level' (niveau de l'alerte), 'magnitude', 'intensity' (chez moi) ou 'either'
     quakeMag: 4, // magnitude minimale
     quakeShindo: '3', // intensité minimale chez moi (shindo)
+    intensityScale: 'shindo', // échelle d'intensité affichée : 'shindo' (japonaise) ou 'mercalli' (MMI)
     timeSensitive: true, // iOS : notifications urgentes
     streamer: false, // mode streamer : mon département n'apparaît nulle part à l'écran
     geoloc: false, // position de l'appareil pour les alertes géolocalisées (zone dessinée dans le sender)
     serverUrl: (window.MALERT_CONFIG && window.MALERT_CONFIG.serverUrl) || 'http://localhost:8080',
   };
   let settings = { ...DEFAULTS, ...M.storage.get('malert.settings', {}) };
+  M.setIntensityScale(settings.intensityScale);
   // Incendie, ancien phénomène météo devenu une catégorie : désactivé avant, il le reste.
   if ((settings.phenomenaOff || []).map(Number).includes(M.FIRE_PHENOMENON)) {
     settings.phenomenaOff = settings.phenomenaOff.filter((p) => Number(p) !== M.FIRE_PHENOMENON);
@@ -54,7 +56,7 @@
   }
   // Phénomènes météo proposés (l'incendie est une catégorie).
   const METEO_PHENOMENA = Object.entries(PHENOMENA).filter(([id]) => Number(id) !== M.FIRE_PHENOMENON);
-  const saveSettings = () => M.storage.set('malert.settings', settings);
+  const saveSettings = () => { M.setIntensityScale(settings.intensityScale); M.storage.set('malert.settings', settings); };
   window.MAlertSound.configure(settings.sounds);
   // Sons par défaut choisis dans M-Alert-sender (gardés pour démarrer hors ligne).
   window.MAlertSound.setDefaults(M.storage.get('malert.soundDefaults', {}));
@@ -1381,14 +1383,14 @@
     const quake = [];
     const badge = (s, title) => {
       const sh = M.SHINDO[s];
-      return sh ? `<span class="shindo" style="background:${sh.color};color:${sh.text}" title="${title}">${escapeHtml(s)}</span>` : '';
+      return sh ? `<span class="shindo" style="background:${sh.color};color:${sh.text}" title="${title}">${escapeHtml(M.intensityLabel(s))}</span>` : '';
     };
     if (alert.category === 'seisme' && alert.aftershockOf && typeof alert.aftershockOf.mag === 'number') {
       quake.push(`<span class="aftershock">🔁 Réplique du séisme M${alert.aftershockOf.mag.toFixed(1)}${alert.aftershockOf.time ? ` du ${escapeHtml(M.formatDateTime(alert.aftershockOf.time))}` : ''}</span>`);
     }
     const maxSh = alert.category === 'seisme' ? quakeMaxShindo(alert) : null;
     if (maxSh && M.SHINDO[maxSh]) {
-      quake.push(`<span class="int-pair">${badge(maxSh, 'Intensité maximale (échelle shindo)')}<small>max</small></span>`);
+      quake.push(`<span class="int-pair">${badge(maxSh, `Intensité maximale (échelle ${M.intensityScaleName()})`)}<small>max</small></span>`);
     }
     // Intensité attendue dans mon département (estimée d'après magnitude, profondeur et distance).
     const local = streamer() ? null : localIntensity(alert);
@@ -2289,7 +2291,14 @@
   $('setNotifLang1').innerHTML = langOptions(`<option value="">${escapeHtml(I18N.t("Langue de l'application"))}</option>`);
   $('setNotifLang2').innerHTML = langOptions('<option value="none">Aucune</option><option value="auto">Auto (English / Français)</option>');
   $('setQuakeMag').innerHTML = [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8].map((m) => `<option value="${m}">M${m.toFixed(1)}</option>`).join('');
-  $('setQuakeShindo').innerHTML = M.SHINDO_ORDER.filter((x) => x !== '0').map((x) => `<option value="${x}">${x}</option>`).join('');
+  // Intensités proposées sur l'échelle choisie (valeur enregistrée : toujours le shindo).
+  const fillQuakeShindo = (scale) => {
+    const keep = $('setQuakeShindo').value;
+    $('setQuakeShindo').innerHTML = M.SHINDO_ORDER.filter((x) => x !== '0').map((x) => `<option value="${x}">${M.intensityLabel(x, scale)}</option>`).join('');
+    if (keep) $('setQuakeShindo').value = keep;
+  };
+  fillQuakeShindo(settings.intensityScale);
+  $('setIntensityScale').addEventListener('change', () => fillQuakeShindo($('setIntensityScale').value));
   function showQuakeFields() {
     const mode = $('setQuakeMode').value;
     document.querySelectorAll('.quake-mag').forEach((el) => el.classList.toggle('hidden', !['magnitude', 'either'].includes(mode)));
@@ -2432,6 +2441,8 @@
     $('setMinLevel').value = String(settings.minLevel);
     $('setQuakeMode').value = settings.quakeMode || 'level';
     $('setQuakeMag').value = String(Number(settings.quakeMag || 4));
+    $('setIntensityScale').value = settings.intensityScale === 'mercalli' ? 'mercalli' : 'shindo';
+    fillQuakeShindo($('setIntensityScale').value);
     $('setQuakeShindo').value = String(settings.quakeShindo || '3');
     showQuakeFields();
     $('setLang').value = settings.lang || '';
@@ -2527,6 +2538,7 @@
       quakeMode: $('setQuakeMode').value,
       quakeMag: Number($('setQuakeMag').value),
       quakeShindo: $('setQuakeShindo').value,
+      intensityScale: $('setIntensityScale').value === 'mercalli' ? 'mercalli' : 'shindo',
       lang: $('setLang').value,
       translateAlerts: $('setTranslate').checked,
       notifLang1: $('setNotifLang1').value,

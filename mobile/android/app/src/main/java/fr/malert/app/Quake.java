@@ -106,6 +106,15 @@ final class Quake {
     }
 
     /** Même disposition dans chaque langue (comme web/js/i18n.js). */
+    /** Intensité sur l'échelle choisie dans M-Alert (Mercalli : « V (Mercalli) »), sinon le shindo. */
+    static String scaled(String i, JSONObject settings) {
+        if (i == null || i.isEmpty() || !"mercalli".equals(settings.optString("intensityScale"))) return i;
+        String[] sh = { "0", "1", "2", "3", "4", "5-", "5+", "6-", "6+", "7" };
+        String[] mmi = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X+" };
+        for (int k = 0; k < sh.length; k++) if (sh[k].equals(i)) return mmi[k] + " (Mercalli)";
+        return i;
+    }
+
     private static String body(String l, String i) {
         boolean has = i != null && !i.isEmpty();
         switch (l) {
@@ -141,7 +150,7 @@ final class Quake {
             String l = langs.optString(k);
             if (k > 0) { t.append(" · "); b.append('\n'); }
             t.append(title(l, strong));
-            b.append(body(l, intensity));
+            b.append(body(l, scaled(intensity, settings)));
         }
         return new String[] { t.toString(), b.toString() };
     }

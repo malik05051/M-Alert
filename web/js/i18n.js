@@ -199,6 +199,10 @@
     'Nom de la commune…': ['Town name…', 'Name der Gemeinde…', 'Nombre del municipio…'],
     "Un ordinateur n'a pas de GPS : indiquez votre ville si vous le souhaitez pour les alertes géolocalisées (zone précise dessinée par M-Alert : alerté seulement si votre ville est dedans). Facultatif : sans ville, ce sont les départements choisis qui comptent. La ville reste sur cet ordinateur.": ["A computer has no GPS: enter your town if you wish for geolocated alerts (precise area drawn by M-Alert: alerted only if your town is inside). Optional: without a town, the chosen departments are used. The town stays on this computer.", "Ein Computer hat kein GPS: Geben Sie bei Bedarf Ihren Ort für ortsbezogene Warnungen an (von M-Alert genau gezeichnetes Gebiet: Warnung nur, wenn Ihr Ort darin liegt). Optional: Ohne Ort zählen die gewählten Departements. Der Ort bleibt auf diesem Computer.", "Un ordenador no tiene GPS: indique su ciudad si lo desea para las alertas geolocalizadas (zona precisa dibujada por M-Alert: alerta solo si su ciudad está dentro). Opcional: sin ciudad, se usan los departamentos elegidos. La ciudad se queda en este ordenador."],
     'Test à chaque mois': ['Monthly test', 'Monatlicher Test', 'Prueba mensual'],
+    'Échelle d\'intensité (affichage et notifications)': ['Intensity scale (display and notifications)', 'Intensitätsskala (Anzeige und Benachrichtigungen)', 'Escala de intensidad (visualización y notificaciones)'],
+    'Shindo (échelle japonaise, 0 à 7)': ['Shindo (Japanese scale, 0 to 7)', 'Shindo (japanische Skala, 0 bis 7)', 'Shindo (escala japonesa, 0 a 7)'],
+    'Mercalli modifiée (I à XII)': ['Modified Mercalli (I to XII)', 'Modifizierte Mercalli-Skala (I bis XII)', 'Mercalli modificada (I a XII)'],
+    'Intensité minimale chez moi': ['Minimum intensity where I live', 'Mindestintensität bei mir', 'Intensidad mínima en mi zona'],
     'Durée maximale du son répété': ['Maximum duration of the repeated sound', 'Maximale Dauer des wiederholten Tons', 'Duración máxima del sonido repetido'],
     '30 secondes': ['30 seconds', '30 Sekunden', '30 segundos'],
     '1 minute': ['1 minute', '1 Minute', '1 minuto'],
@@ -459,7 +463,10 @@
     const intensity = info.local && info.local !== '0' ? info.local : alert.shindo || '';
     const strong = alert.level >= 4 || shindoRank(intensity) >= 5; // 5- et plus
     // parts : une notification par langue (iOS coupe le texte d'une bannière après 4 lignes).
-    const parts = langs.map((l) => ({ title: strong ? QUAKE[l].urgent : QUAKE[l].title, body: QUAKE[l].body(intensity) }));
+    // Échelle choisie dans les réglages : Mercalli « V (Mercalli) », sinon le shindo tel quel.
+    const M = window.MAlert;
+    const shown = intensity && settings && settings.intensityScale === 'mercalli' && M && M.intensityLabel ? `${M.intensityLabel(intensity, 'mercalli')} (Mercalli)` : intensity;
+    const parts = langs.map((l) => ({ title: strong ? QUAKE[l].urgent : QUAKE[l].title, body: QUAKE[l].body(shown) }));
     return { title: parts.map((p) => p.title).join(' · '), body: parts.map((p) => p.body).join('\n'), parts };
   }
 

@@ -173,10 +173,13 @@
             <label class="field quake-mag">Magnitude minimale
               <select id="setQuakeMag"></select>
             </label>
-            <label class="field quake-shindo">Intensité minimale chez moi (shindo)
+            <label class="field quake-shindo">Intensité minimale chez moi
               <select id="setQuakeShindo"></select>
             </label>
           </div>
+          <label class="field">Échelle d'intensité (affichage et notifications)
+            <select id="setIntensityScale"><option value="shindo">Shindo (échelle japonaise, 0 à 7)</option><option value="mercalli">Mercalli modifiée (I à XII)</option></select>
+          </label>
           <span class="muted small">Intensité : estimée dans vos départements à partir de la magnitude, de la profondeur et de la distance (ou corrigée par M-Alert). Magnitude : séismes qui concernent vos départements.</span>
         </div>
         <label class="field">Fuseau horaire
