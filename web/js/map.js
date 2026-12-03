@@ -140,7 +140,8 @@
       // même luminosité et la même frontière noire que les autres départements.
       // Une vigilance plus forte (orange Météo-France sous une alerte M-Alert jaune) garde sa couleur.
       const vigLevel = (state.vigilance[code] || {}).level || 0;
-      const alertLevel = state.alertLevels[code] >= vigLevel ? state.alertLevels[code] : 0;
+      // Test à chaque mois : sa couleur partout (Nouvelle-Calédonie comprise), même sur une vigilance.
+      const alertLevel = state.alertLevels[code] >= vigLevel || (state.forced && state.forced.has(code)) ? state.alertLevels[code] : 0;
       // Département ajouté à l'alerte : phase « éteinte » du clignotement, couleur habituelle.
       const blinkOff = blinking.has(code) && blinkPhaseOff();
       if (alertLevel && !blinkOff) {
@@ -359,6 +360,7 @@
       }
       state.communeLevels = communeLevels;
       state.sectionLevels = sectionLevels;
+      state.forced = new Set((state.alerts || []).filter((a) => a.category === 'testmensuel').flatMap((a) => (a.departments.includes('ALL') ? Object.keys(layers) : a.departments)));
       drawSectionAlerts();
       const vigCoast = {};
       for (const [c, v] of Object.entries(state.vigilance || {})) {

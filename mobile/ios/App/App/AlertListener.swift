@@ -450,8 +450,9 @@ final class AlertListener: NSObject, CLLocationManagerDelegate, URLSessionWebSoc
         if let c = a["cancelledAt"], !(c is NSNull) { return false }
         let level = num(a["level"]) ?? 1
         let cat = a["category"] as? String ?? "meteo"
-        // Test à chaque mois : reçu par tout le monde, quels que soient les réglages.
-        if cat == "testmensuel" { return true }
+        // Test à chaque mois : pas de notification pour l'alerte elle-même ; l'alerte d'urgence de
+        // test « TEST TEST TEST » (notification M-Alert envoyée 19 s après par le serveur) suffit.
+        if cat == "testmensuel" { return false }
         if (settings["categoriesOff"] as? [String] ?? []).contains(cat) { return false }
         let all = settings["all"] as? Bool ?? false
         if let q = Quake.wanted(a, settings: settings, mine: all || concernsMe(a)) { return q }

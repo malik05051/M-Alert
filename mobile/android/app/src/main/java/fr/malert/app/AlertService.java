@@ -242,8 +242,9 @@ public class AlertService extends Service {
         if (a.optBoolean("silent") || a.optBoolean("pending") || !a.isNull("cancelledAt") && a.has("cancelledAt")) return false;
         int level = a.optInt("level", 1);
         String cat = a.optString("category", "meteo");
-        // Test à chaque mois : reçu par tout le monde, quels que soient les réglages.
-        if ("testmensuel".equals(cat)) return true;
+        // Test à chaque mois : pas de notification pour l'alerte elle-même ; l'alerte d'urgence de
+        // test « TEST TEST TEST » (notification M-Alert envoyée 19 s après par le serveur) suffit.
+        if ("testmensuel".equals(cat)) return false;
         JSONArray off = settings.optJSONArray("categoriesOff");
         if (off != null) for (int i = 0; i < off.length(); i++) if (cat.equals(off.optString(i))) return false;
         // Séisme : magnitude ou intensité chez moi, si choisies dans les réglages.

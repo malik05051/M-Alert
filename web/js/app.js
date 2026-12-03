@@ -1036,6 +1036,10 @@
       M.storage.set('malert.noticeSeen', [...noticeSeen]);
     }
     renderNotices();
+    // Téléphone : notifications de plus de 2 minutes déjà affichées par le service en arrière-plan :
+    // gardées dans la liste « Notifications », sans nouvelle fenêtre ni son.
+    for (const n of notices) if (!noticeSeen.has(n.id) && alreadyNotified(n)) markNoticeSeen(n.id);
+    M.storage.set('malert.noticeSeen', [...noticeSeen]);
     const missed = notices.filter((n) => !noticeSeen.has(n.id) && noticeForMe(n)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     if (missed.length <= 1) { missed.forEach((n) => showNotice(n)); return; }
     // Plusieurs notifications manquées : toutes visibles (bandeaux à la suite), mais un seul son et
@@ -1747,6 +1751,13 @@
   function trigger(alert, { updated, ring } = {}) {
     if (seen.has(alert.id)) return;
     if (alert.signalVideo && !alert.silent) playSignalVideo(alert);
+    // Test à chaque mois sur téléphone : ni fenêtre, ni son, ni notification pour l'alerte elle-même
+    // (elle reste dans la liste) ; seule l'alerte d'urgence « TEST TEST TEST » du serveur compte.
+    if (alert.category === 'testmensuel' && isMobileApp()) {
+      markSeen(alert.id);
+      markAlerted(alert);
+      return;
+    }
     // Une relance (demandée par M-Alert) sonne même si l'alerte est silencieuse.
     if (ring) alert = { ...alert, silent: false };
     // Alerte silencieuse : visible sur la carte et dans la liste, sans son, fenêtre ni notification.
@@ -1825,6 +1836,13 @@
    * résument le tout (« 3 alertes en cours dans vos départements »), au lieu d'une par alerte.
    */
   let batching = null;
+  const isMobileApp = () => Boolean(window.MAlertMobile) || document.documentElement.classList.contains('mobile-app');
+  /**
+   * Téléphone, à l'ouverture : une alerte ou une notification de plus de 2 minutes a déjà été
+   * notifiée par le service en arrière-plan (son, notification) : elle n'est pas rejouée.
+   */
+  const alreadyNotified = (x) => isMobileApp() && Date.now() - Date.parse(x.createdAt || 0) > 2 * 60000;
+
   function catchUp(list) {
     // La plus grave d'abord (puis la plus récente).
     const sorted = list.slice().sort((a, b) => (b.level - a.level) || b.createdAt.localeCompare(a.createdAt));
@@ -1838,7 +1856,8 @@
         trigger(a, { updated, ring });
       }
     } finally {
-      const done = batching;
+      // Déjà notifiées en arrière-plan (téléphone) : affichées sans son ni nouvelle notification.
+      const done = batching.filter((x) => !alreadyNotified(x.alert));
       batching = null;
       if (done.length === 1) announce(done[0].alert, done[0]);
       else if (done.length > 1) announceMany(done);

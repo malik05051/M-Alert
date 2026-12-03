@@ -697,13 +697,13 @@
   departmentList().forEach((d) => { NAMES[d.code] = d.nom; });
 
   function departmentName(code) {
-    if (code === 'ALL') return 'Toute la France';
+    if (code === 'ALL') return 'Toute la France et la Nouvelle-Calédonie';
     return NAMES[code] ? `${NAMES[code]} (${code})` : code;
   }
 
   function departmentsLabel(codes, max = 4) {
     if (!codes || !codes.length) return '';
-    if (codes.includes('ALL')) return 'Toute la France';
+    if (codes.includes('ALL')) return 'Toute la France et la Nouvelle-Calédonie';
     const names = codes.map(departmentName);
     if (names.length <= max) return names.join(', ');
     return `${names.slice(0, max).join(', ')} et ${names.length - max} autre(s)`;
