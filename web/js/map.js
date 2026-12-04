@@ -113,6 +113,7 @@
       sectionLevels: {},     // tronçon Vigicrues -> niveau d'alerte (alertes crues sur des tronçons)
       vicGeo: {},            // tronçon Vigicrues -> { name, latlngs } (tracés connus)
       vicSelected: new Set(), // tronçons choisis dans le sender
+      vicMode: false,        // carte Vigicrues affichée (sinon carte Vigilance)
     };
     const layers = {};    // code -> layer
     const blinking = new Map(); // départements ajoutés qui clignotent : code -> fin (ms)
@@ -351,8 +352,9 @@
           for (const k of a.ncCommunes) communeLevels[k] = Math.max(communeLevels[k] || 0, a.level);
           codes = codes.filter((c) => c !== '988');
         }
-        // Crues sur des tronçons choisis : les tronçons prennent la couleur, pas les départements.
-        if (!coastal && Number(a.phenomenon) === 4 && (a.category || 'meteo') === 'meteo' && Array.isArray(a.vicSections) && a.vicSections.length) {
+        // Crues sur des tronçons choisis : sur la carte Vigicrues, les tronçons prennent la couleur ;
+        // sur la carte Vigilance, ce sont leurs départements (cas général ci-dessous).
+        if (state.vicMode && !coastal && Number(a.phenomenon) === 4 && (a.category || 'meteo') === 'meteo' && Array.isArray(a.vicSections) && a.vicSections.length) {
           for (const id of a.vicSections) sectionLevels[id] = Math.max(sectionLevels[id] || 0, a.level);
           continue;
         }
@@ -648,7 +650,10 @@
        */
       setVigicrues(data) {
         vicGroup.clearLayers();
-        if (data) { keepGeometry(data); drawSectionAlerts(); }
+        const mode = Boolean(data);
+        if (data) keepGeometry(data);
+        // Changement de carte : alertes crues sur tronçons redessinées (tronçons ou départements).
+        if (mode !== state.vicMode) { state.vicMode = mode; applyAlerts(); } else drawSectionAlerts();
         if (!data || !Array.isArray(data.sections)) return;
         const list = data.sections.slice().sort((x, y) => x.level - y.level);
         for (const sec of list) {
