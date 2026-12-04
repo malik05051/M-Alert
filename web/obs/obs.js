@@ -1350,4 +1350,25 @@
   }, 700);
   // Clignotement de la carte missile : seule la carte est redessinée, au changement d'état.
   setInterval(() => { blinkMissileMap(); drawMaps(false); }, 50);
+
+  // Nouvelle version de l'incrustation en ligne (GitHub Pages) : la source navigateur d'OBS garde
+  // sinon l'ancienne page jusqu'à un rafraîchissement à la main. Page relue toutes les 5 minutes ;
+  // si elle a changé, rechargement dès que rien n'est affiché (jamais pendant une alerte).
+  let pageSig = null;
+  let pageNew = false;
+  const idle = () => !/\b(show-|shindo-|reduced)/.test(document.body.className)
+    && !document.getElementById('signalVideo');
+  async function checkPage() {
+    if (!/^https?:/.test(location.protocol)) return;
+    try {
+      const res = await fetch(location.pathname, { cache: 'no-store' });
+      if (!res.ok) return;
+      const sig = `${res.headers.get('etag') || ''}|${res.headers.get('last-modified') || ''}|${(await res.text()).length}`;
+      if (pageSig === null) pageSig = sig;
+      else if (sig !== pageSig) pageNew = true;
+    } catch (_) { /* hors ligne : nouvel essai plus tard */ }
+  }
+  checkPage();
+  setInterval(checkPage, 5 * 60 * 1000);
+  setInterval(() => { if (pageNew && idle()) location.reload(); }, 10 * 1000);
 })();
