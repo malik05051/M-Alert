@@ -172,6 +172,13 @@
     body.reduced #quakeFinal, body.text-top #quakeFinal { top: 19.5vh; }
     /* Écran réduit : « Rapport final » réduit comme l'image (80 %), à sa place dans l'image réduite. */
     body.reduced #quakeFinal { right: 12.4vw; top: 21.4vh; font-size: 3.2vh; padding: .5vh 1.3vw; border-width: .28vh; }
+    /* Mini-carte des intensités : « Rapport final » dans la mini-carte, en bas à droite (l'en-tête,
+       en haut, reste libre), à sa taille (mini-carte : 34vw de large, image 1020 × 750 : 25vw de haut). */
+    body.shindo-mini #quakeFinal, body.shindo-mini.reduced #quakeFinal, body.shindo-mini.text-top #quakeFinal {
+      right: auto; left: 38vw; transform: translate(calc(-100% - .7vw), -100%); top: calc(95vh - .7vw);
+      font-size: 2.4vh; padding: .35vh .9vw; border-width: .22vh; }
+    body.shindo-mini.show-banner #quakeFinal { top: calc(4vh + 25vw - .7vw); }
+    body.shindo-mini.show-banner.reduced #quakeFinal { top: calc(19.5vh + 25vw - .7vw); }
     #quakeNotes { position: fixed; right: 3vw; bottom: 4vh; display: flex; flex-direction: column; align-items: flex-end; gap: 1.2vh; font-family: "Noto Sans", "Segoe UI", Arial, sans-serif; }
     #quakeNotes > div { display: none; }
     body.show-seavar #quakeNotes .qn-sea { display: block; background: rgba(18,20,28,.84); color: #fff; font-weight: 700; font-size: 4.6vh; line-height: 1.25; padding: .9vh 1.8vw; border-radius: .4vh; }
