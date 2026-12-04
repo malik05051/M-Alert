@@ -438,7 +438,7 @@
         </div>
         <select id="mapPhen" aria-label="Phénomène affiché">${opts.map(([v, t]) => `<option value="${v}">${escapeHtml(t)}</option>`).join('')}</select>
         <select id="mapZone" aria-label="Zone affichée"><option value="all">France entière</option><option value="nc">Nouvelle-Calédonie</option></select>
-        <button type="button" class="btn small" id="mapPdf" title="Carte de la vigilance M-Alert en PDF (aujourd'hui, demain, après-demain)">📄 PDF</button>`;
+        <button type="button" class="btn small" id="mapPdf" title="Carte de la vigilance M-Alert en PDF (aujourd'hui, demain, après-demain)">PDF</button>`;
       document.querySelector('.map-wrap').appendChild(el);
       el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-map-mode]');
@@ -736,7 +736,7 @@
     $('alertCount').textContent = alertFilter ? `${sorted.length}/${all.length}` : all.length;
     $('alertList').innerHTML = sorted.length
       ? sorted.map((a) => (a.__vig ? vigItemHtml(a) : alertItemHtml(a, merged.mf.get(a.id)))).join('')
-      : `<div class="empty">${alertFilter && all.length ? 'Aucune alerte de ce type en cours.' : 'Aucune alerte en cours ✅'}</div>`;
+      : `<div class="empty">${alertFilter && all.length ? 'Aucune alerte de ce type en cours.' : 'Aucune alerte en cours.'}</div>`;
   }
 
   function renderVigInfo() {

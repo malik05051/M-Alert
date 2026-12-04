@@ -29,7 +29,7 @@
     'Alertes en cours': ['Current alerts', 'Aktuelle Warnungen', 'Alertas en curso'],
     'Filtrer les alertes': ['Filter alerts', 'Warnungen filtern', 'Filtrar alertas'],
     'Toutes les alertes': ['All alerts', 'Alle Warnungen', 'Todas las alertas'],
-    'Aucune alerte en cours ✅': ['No current alerts ✅', 'Keine aktuellen Warnungen ✅', 'Ninguna alerta en curso ✅'],
+    'Aucune alerte en cours.': ['No current alerts.', 'Keine aktuellen Warnungen.', 'Ninguna alerta en curso.'],
     'Aucune alerte de ce type en cours.': ['No current alerts of this type.', 'Keine aktuellen Warnungen dieser Art.', 'Ninguna alerta de este tipo en curso.'],
     'Vigilance Météo-France': ['Météo-France warnings', 'Météo-France-Warnungen', 'Vigilancia de Météo-France'],
     'Vigilance : en attente…': ['Warnings: waiting…', 'Warnungen: warten…', 'Vigilancia: esperando…'],
