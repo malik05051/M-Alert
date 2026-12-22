@@ -1172,7 +1172,9 @@
     ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
 
     const phenIds = (alert.phenomena && alert.phenomena.length ? alert.phenomena : [Number(alert.phenomenon)]).map(Number).filter((id) => id >= 1 && id <= 16);
-    const infoLines = (alert.infoLines || []).map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3);
+    // Les trois champs gardent une fonction fixe : nom et travail, titre rouge, description.
+    // Ne pas supprimer les champs vides ici, sinon le titre prendrait la place du nom.
+    const infoLines = [0, 1, 2].map((i) => String((alert.infoLines || [])[i] || '').trim());
     const { deps } = geoData();
     const { box, rect, levels } = vigFrameBox(alert, { width, height, zoom, view });
     const { panelW } = rect;
@@ -1221,8 +1223,12 @@
     }
     ctx.restore();
 
-    // Bandeau d'infos (style BFMTV) en bas, s'il y a du texte : remonte l'encart de Nouvelle-Calédonie.
-    const bandH = infoLines.length ? Math.round(H * (0.05 + infoLines.length * 0.055)) : 0;
+    // Habillage d'infos (style BFMTV) : cartouche du nom, titre rouge, description blanche.
+    // Chaque partie est facultative et l'encart Nouvelle-Calédonie remonte si l'habillage est présent.
+    const creditH = infoLines[0] ? Math.round(H * 0.043) : 0;
+    const headlineH = infoLines[1] ? Math.round(H * 0.073) : 0;
+    const descriptionH = infoLines[2] ? Math.round(H * 0.084) : 0;
+    const bandH = creditH + headlineH + descriptionH;
     const bandY = H - bandH;
     // Nouvelle-Calédonie : encart en bas à gauche si un phénomène la concerne.
     const ncPh = [15, 16].some((id) => phenIds.includes(id));
@@ -1336,29 +1342,59 @@
       });
     }
 
-    // Source en haut à gauche (sur la mer).
-    const sfs = Math.round(H * 0.02);
-    ctx.fillStyle = 'rgba(255,255,255,0.72)'; ctx.font = `600 ${sfs}px ${FONT}`;
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    const src = alert.vigOnly ? (alert.outlook ? 'Prévision M-Alert (après-demain)' : 'Vigilance Météo-France') : alert.withVigilance ? 'Vigilance Météo-France + M-Alert' : 'Vigilance M-Alert';
-    ctx.fillText(src, W * 0.02, H * 0.045);
-
-    // Bandeau d'infos en bas (3 lignes au plus, style BFMTV, sans « URGENT » ni « ALERTE INFO »).
+    // Habillage en bas, inspiré de BFMTV, mais sans les cartouches « URGENT » et « ALERTE INFO » :
+    // 1. nom et travail sur blanc ; 2. titre sur rouge ; 3. description sur blanc.
     if (bandH) {
-      ctx.fillStyle = 'rgba(6,18,48,0.92)'; ctx.fillRect(0, bandY, W, bandH);
-      ctx.fillStyle = '#d32f2f'; ctx.fillRect(0, bandY, Math.round(W * 0.012), bandH);
-      const padX = Math.round(W * 0.035);
-      const lineH = Math.round(H * 0.055);
-      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-      infoLines.forEach((t, i) => {
-        const head = i === 0;
-        const fs = head ? Math.round(H * 0.036) : Math.round(H * 0.028);
-        const y = bandY + Math.round(H * 0.02) + i * lineH;
-        const f = fitText(ctx, t, W - padX * 2 - Math.round(W * 0.012), fs, head ? 14 : 11, head ? '800' : '600');
-        ctx.font = `${head ? '800' : '600'} ${f}px ${FONT}`;
-        ctx.fillStyle = '#fff';
-        ctx.fillText(t, Math.round(W * 0.012) + padX, y);
-      });
+      const padX = Math.round(W * 0.04);
+      let y = bandY;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+
+      if (creditH) {
+        // « Nom — travail » : nom noir gras, travail bleu. Sans séparateur, tout reste noir.
+        const parts = infoLines[0].split(/\s+[—–|]\s+/, 2);
+        const name = parts[0];
+        const job = parts[1] || '';
+        let fs = Math.round(H * 0.027);
+        for (; fs >= 11; fs -= 1) {
+          ctx.font = `800 ${fs}px ${FONT}`; const nw = ctx.measureText(name).width;
+          ctx.font = `700 ${fs}px ${FONT}`; const jw = job ? ctx.measureText(`  ${job}`).width : 0;
+          if (nw + jw <= W - padX * 2) break;
+        }
+        ctx.font = `800 ${fs}px ${FONT}`;
+        const nameW = ctx.measureText(name).width;
+        ctx.fillStyle = 'rgba(255,255,255,0.97)';
+        ctx.fillRect(0, y, Math.min(W, padX * 2 + nameW + (job ? ctx.measureText(`  ${job}`).width : 0)), creditH);
+        ctx.fillStyle = '#111'; ctx.fillText(name, padX, y + creditH / 2);
+        if (job) {
+          ctx.font = `700 ${fs}px ${FONT}`; ctx.fillStyle = '#17468f';
+          ctx.fillText(job, padX + nameW + Math.round(fs * 0.55), y + creditH / 2);
+        }
+        y += creditH;
+      }
+
+      if (headlineH) {
+        ctx.fillStyle = '#d60000'; ctx.fillRect(0, y, W, headlineH);
+        const title = infoLines[1].toLocaleUpperCase('fr-FR');
+        const fs = fitText(ctx, title, W - padX * 2, Math.round(H * 0.045), 15, '900');
+        ctx.font = `900 ${fs}px ${FONT}`; ctx.fillStyle = '#fff';
+        ctx.fillText(title, padX, y + headlineH / 2);
+        y += headlineH;
+      }
+
+      if (descriptionH) {
+        ctx.fillStyle = 'rgba(255,255,255,0.98)'; ctx.fillRect(0, y, W, descriptionH);
+        let fs = Math.round(H * 0.03);
+        let lines = [];
+        for (; fs >= 12; fs -= 1) {
+          ctx.font = `700 ${fs}px ${FONT}`;
+          lines = wrap(ctx, infoLines[2], W - padX * 2);
+          if (lines.length <= 2) break;
+        }
+        const lineH = fs * 1.12;
+        const firstY = y + descriptionH / 2 - ((lines.length - 1) * lineH) / 2;
+        ctx.font = `700 ${fs}px ${FONT}`; ctx.fillStyle = '#111';
+        lines.slice(0, 2).forEach((line, i) => ctx.fillText(line, padX, firstY + i * lineH));
+      }
     }
     return canvas;
   }
