@@ -1,5 +1,6 @@
-/* M-Alert — incrustation OBS (source navigateur) : bandeau d'alerte façon NHK et carte des
- * tsunamis aux côtes clignotantes, en temps réel depuis le serveur M-Alert.
+/* M-Alert — incrustation OBS (source navigateur) : bandeau d'alerte façon NHK, cartes des
+ * tsunamis aux côtes clignotantes et cartes de vigilance (phénomène Météo-France ou alerte météo
+ * M-Alert), en temps réel depuis le serveur M-Alert.
  *
  * Paramètres de l'adresse (tous facultatifs) :
  *   server=https://…      serveur M-Alert (par défaut : celui de config.js)
@@ -301,6 +302,8 @@
   // hauteurs d'eau mesurées).
   const isFlood = (x) => Boolean(B.isFloodMap && B.isFloodMap(x));
   const isMap = (x) => isCoast(x) || isFlood(x);
+  // Carte de vigilance d'un phénomène : vigilance Météo-France ou alerte météo M-Alert (pluie-inondation, etc.).
+  const isVigMap = (x) => Boolean(B.isVigilanceMap ? B.isVigilanceMap(x) : (x && (x.vigOnly || (x.category || 'meteo') === 'meteo')));
   // Alerte annulée (fausse alerte) : cadre d'annulation en bas à la place du bandeau, texte du haut
   // « Alerte de … annulée », pendant « hold » secondes (l'écran réduit reste le temps de l'annonce).
   let cancelled = null; // { alert, until }
@@ -912,7 +915,7 @@
     // Alerte de la carte annulée (fausse alerte) : la carte reste le temps de l'annonce, avec le cadre bleu.
     const voidCoast = cancelOn() && isMap(cancelled.alert) && cancelled.alert.id === coastId && manualMap !== false ? cancelled.alert : null;
     const tsu = manualMap === false ? null : (manualMap === true ? pinnedAny || coastList[0] || lastCoast
-      : (pinnedAny && pinnedAny.vigOnly ? pinnedAny : null) || (tsunamiMap ? coastList[0] || null : null)) || voidCoast;
+      : (pinnedAny && isVigMap(pinnedAny) ? pinnedAny : null) || (tsunamiMap ? coastList[0] || null : null)) || voidCoast;
     if (a && a.id !== shownId) { shownId = a.id; shownAt = Date.now(); }
     if (a) markFirst(a.id);
     if (tsu && tsu.id !== coastId) { coastId = tsu.id; coastStart = Date.now(); coastShownAt = Date.now(); }
@@ -939,8 +942,9 @@
     if (tsu) {
       const boardSec = manualBoard === false ? 0 : Math.min(60, Math.max(8, boardPages(tsu).length * (boardCycle || 15)));
       const t = Date.now() - coastStart;
-      // Vigilance d'un phénomène choisie dans M-Alert-sender : carte plein écran tant qu'elle est choisie.
-      if (tsu.vigOnly) phase = 1;
+      // Carte de vigilance choisie dans M-Alert-sender (phénomène Météo-France ou alerte météo M-Alert) :
+      // carte plein écran tant qu'elle est choisie.
+      if (tsu.vigOnly || (pinnedAny && pinnedAny.id === tsu.id && isVigMap(tsu))) phase = 1;
       else if (manualMap === true || t < mapSeconds * 1000) phase = 1;
       else if (manualBoard !== false && boardPages(tsu).length && t < (mapSeconds + boardSec) * 1000) phase = 3;
       else if (hold === 0 || Date.now() - coastShownAt < hold * 1000 || stays(tsu)) phase = 2;
@@ -972,7 +976,7 @@
     document.body.classList.toggle('show-tsunami', mapOn);
     // Alerte météo complétée par la vigilance Météo-France du même phénomène (tous les départements concernés).
     // Carte de vigilance d'un phénomène : la vue réglée dans le sender (glisser, zoomer) s'applique en plein écran.
-    mapReq = mapOn ? { alert: B.withVigilance(tsu, vig), zoom: tsu && tsu.vigOnly ? miniZoom : null, view: tsu && tsu.vigOnly ? miniView : null } : null;
+    mapReq = mapOn ? { alert: B.withVigilance(tsu, vig), zoom: isVigMap(tsu) ? miniZoom : null, view: isVigMap(tsu) ? miniView : null } : null;
     document.body.classList.toggle('show-board', boardOn);
     if (boardOn) renderBoard(boardAlert);
     // Mini-carte et tableau : après la carte plein écran, ou à la main.

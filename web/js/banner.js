@@ -343,6 +343,15 @@
     return Boolean(alert) && (alert.category === 'tsunami' || ((alert.category || 'meteo') === 'meteo' && [9, 16].includes(Number(alert.phenomenon))));
   }
 
+  /**
+   * Carte de vigilance style journal télévisé (tous les départements colorés, titre VIGILANCE,
+   * légende Jaune, Orange, Rouge, Majeure) : vigilance Météo-France d'un phénomène, ou alerte
+   * météo de M-Alert (pluie-inondation, vent violent, orages…), même hors vigilance Météo-France.
+   */
+  function isVigilanceMap(alert) {
+    return Boolean(alert) && (alert.vigOnly || (alert.category || 'meteo') === 'meteo');
+  }
+
   function coastLevelsOf(alert) {
     // Niveaux déjà calculés (alerte complétée par la vigilance Météo-France, ou vigilance seule).
     if (alert && alert.depLevels) return { ...alert.depLevels };
@@ -476,7 +485,7 @@
     }
     let box = [41.2, 51.2, -5.4, 9.8];
     // Alerte non côtière (toutes les alertes en mini-carte) et vigilance par phénomène : départements entiers.
-    const byDeps = !isCoastal(alert) || Boolean(alert && alert.vigOnly);
+    const byDeps = !isCoastal(alert) || isVigilanceMap(alert);
     const { deps } = geoData();
     const zoomed = Boolean(zoom) && Object.keys(levels).some((c) => c !== '988' && (byDeps ? deps[c] : (coasts[c] || []).length));
     if (zoomed) {
@@ -509,7 +518,7 @@
     const f = coastFrame(alert, opts);
     const [s, n, we, e] = f.box;
     const k = Math.cos((((s + n) / 2) * Math.PI) / 180);
-    const r = alert && alert.vigOnly ? vigMapRect(W, H) : { w: W - f.legendW - f.mapX - W * 0.03, h: H * 0.92 };
+    const r = alert && isVigilanceMap(alert) ? vigMapRect(W, H) : { w: W - f.legendW - f.mapX - W * 0.03, h: H * 0.92 };
     const scale = Math.min(r.w / ((e - we) * k), r.h / (n - s));
     return { lat: (s + n) / 2, lon: (we + e) / 2, span: r.h / scale / 2 };
   }
@@ -1170,7 +1179,8 @@
     ctx.font = `800 ${tfs}px ${FONT}`;
     ctx.fillText('VIGILANCE', px + panelW / 2, titleY + titleH * 0.54);
 
-    const phen = M && M.alertKind ? M.alertKind(alert).name : String(alert.phenomenon || '');
+    const kindName = M && M.alertKind ? M.alertKind(alert).name : '';
+    const phen = alert.vigOnly || Number(alert.phenomenon) ? (kindName || String(alert.phenomenon || '')) : (alert.title || kindName);
     const phH = Math.round(H * 0.078);
     const phY = titleY + titleH + Math.round(H * 0.018);
     ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(px, phY, panelW, phH);
@@ -1209,13 +1219,14 @@
     const sfs = Math.round(H * 0.022);
     ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = `600 ${sfs}px ${FONT}`;
     ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-    ctx.fillText('Vigilance Météo-France', W * 0.02, H - H * 0.022);
+    const src = alert.vigOnly ? 'Vigilance Météo-France' : alert.withVigilance ? 'Vigilance Météo-France + M-Alert' : 'Vigilance M-Alert';
+    ctx.fillText(src, W * 0.02, H - H * 0.022);
     return canvas;
   }
 
   function drawTsunamiMap(canvas, alert, on = true, { width = 1920, height = 1080, zoom = null, view = null } = {}) {
-    // Vigilance d'un phénomène (Météo-France seule) : carte fixe façon journal télévisé.
-    if (alert && alert.vigOnly) return drawVigilanceMap(canvas, alert, { width, height, zoom, view });
+    // Carte de vigilance d'un phénomène (Météo-France ou alerte météo M-Alert) : style journal télévisé.
+    if (isVigilanceMap(alert)) return drawVigilanceMap(canvas, alert, { width, height, zoom, view });
     canvas.width = width; canvas.height = height;
     const ctx = canvas.getContext('2d');
     const W = width; const H = height;
@@ -2049,5 +2060,5 @@
   /** Nom français de chaque message (listes du sender). */
   const EVAC_NAMES = Object.fromEntries(Object.entries(EVAC).map(([k, v]) => [k, v.fr[0]]));
 
-  window.MAlertBanner = { drawShindoMap, maxShindo, drawPicto, setRivers, isFloodMap, drawVigReport, vigilancePdf, pdfFromJpegs, evacHtml, evacPng, evacIconSvg, vigLevelsOf, withVigilance, vigAlerts, vigAlert, evacText, evacPlace, evacKindOf, EVAC_KINDS, EVAC_LANGS, EVAC_NAMES, shindoView, allIntensities, drawBanner, drawTsunamiMap, coastView, coastLevelsOf, drawInfo, cancelledInfo, bannerBlob, headerOf, watchOf, placesOf, infoLines, infoParts, deptKm, onLand, shortName, drawZonesMap };
+  window.MAlertBanner = { drawShindoMap, maxShindo, drawPicto, setRivers, isFloodMap, isVigilanceMap, drawVigReport, vigilancePdf, pdfFromJpegs, evacHtml, evacPng, evacIconSvg, vigLevelsOf, withVigilance, vigAlerts, vigAlert, evacText, evacPlace, evacKindOf, EVAC_KINDS, EVAC_LANGS, EVAC_NAMES, shindoView, allIntensities, drawBanner, drawTsunamiMap, coastView, coastLevelsOf, drawInfo, cancelledInfo, bannerBlob, headerOf, watchOf, placesOf, infoLines, infoParts, deptKm, onLand, shortName, drawZonesMap };
 })();
