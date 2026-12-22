@@ -24,7 +24,7 @@
  *   cardSeconds=20       missile : secondes d'écran plein « Informations de protection civile », puis bloc en bas
  *   mapSeconds=20        tsunami / vagues-submersion : secondes de carte plein écran, puis mini-carte et tableau
  *   addedSeconds=10       secondes de clignotement des départements ajoutés par une mise à jour
- *   demo=seisme|missile|missiles|ajout|tsunami|submersion|vent|inondation|annulation|info   aperçu sans serveur ; debug=1 : état de la connexion ; level=2|4|5 : niveau de l'aperçu
+ *   demo=seisme|missile|missiles|ajout|tsunami|submersion|vent|inondation|vigilance|annulation|info   aperçu sans serveur (phen=6 : phénomène de la carte de vigilance) ; debug=1 : état de la connexion ; level=2|4|5 : niveau de l'aperçu
  */
 (function () {
   'use strict';
@@ -857,7 +857,7 @@
     const on = Date.now() % 1050 < 550;
     if (!force && on === mapsOn) return;
     mapsOn = on;
-    if (mapReq) B.drawTsunamiMap($('tsunami'), mapReq, on);
+    if (mapReq) B.drawTsunamiMap($('tsunami'), mapReq.alert, on, { zoom: mapReq.zoom, view: mapReq.view });
     if (miniReq) B.drawTsunamiMap($('miniMap'), miniReq.alert, on, { width: 960, height: 540, zoom: miniReq.zoom, view: miniReq.view });
   }
 
@@ -905,12 +905,14 @@
         || (coastTop(y) - coastTop(x)) || (y.updatedAt || y.createdAt).localeCompare(x.updatedAt || x.createdAt));
     const lastCoast = isMap(lastAlert) ? lastAlert : null;
     // Alerte choisie dans M-Alert-sender, quelle qu'elle soit (toutes les alertes en carte et mini-carte).
-    // « vig:<phénomène> » : vigilance Météo-France seule (sans alerte M-Alert), choisie dans le sender.
-    const pinnedAny = coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned)
-      || (/^vig:/.test(coastPinned) ? B.vigAlerts(vig).find((x) => x.id === coastPinned) || null : null) : null;
+    // « vig:<phénomène> » : vigilance Météo-France d'un phénomène (même si tous les départements sont verts),
+    // choisie dans le sender ; la vue déplacée ou zoomée dans le sender s'applique aussi à la carte pleine.
+    const vigPinned = coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4)) : null;
+    const pinnedAny = coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null;
     // Alerte de la carte annulée (fausse alerte) : la carte reste le temps de l'annonce, avec le cadre bleu.
     const voidCoast = cancelOn() && isMap(cancelled.alert) && cancelled.alert.id === coastId && manualMap !== false ? cancelled.alert : null;
-    const tsu = manualMap === false ? null : (manualMap === true ? pinnedAny || coastList[0] || lastCoast : tsunamiMap ? coastList[0] || null : null) || voidCoast;
+    const tsu = manualMap === false ? null : (manualMap === true ? pinnedAny || coastList[0] || lastCoast
+      : (pinnedAny && pinnedAny.vigOnly ? pinnedAny : null) || (tsunamiMap ? coastList[0] || null : null)) || voidCoast;
     if (a && a.id !== shownId) { shownId = a.id; shownAt = Date.now(); }
     if (a) markFirst(a.id);
     if (tsu && tsu.id !== coastId) { coastId = tsu.id; coastStart = Date.now(); coastShownAt = Date.now(); }
@@ -937,7 +939,9 @@
     if (tsu) {
       const boardSec = manualBoard === false ? 0 : Math.min(60, Math.max(8, boardPages(tsu).length * (boardCycle || 15)));
       const t = Date.now() - coastStart;
-      if (manualMap === true || t < mapSeconds * 1000) phase = 1;
+      // Vigilance d'un phénomène choisie dans M-Alert-sender : carte plein écran tant qu'elle est choisie.
+      if (tsu.vigOnly) phase = 1;
+      else if (manualMap === true || t < mapSeconds * 1000) phase = 1;
       else if (manualBoard !== false && boardPages(tsu).length && t < (mapSeconds + boardSec) * 1000) phase = 3;
       else if (hold === 0 || Date.now() - coastShownAt < hold * 1000 || stays(tsu)) phase = 2;
     }
@@ -967,7 +971,8 @@
     reduce(Boolean(((autoOn || phase > 0 || stayOn) && (Date.now() - firstAt >= reduceAfter * 1000 || prevScene)) || (cancelOn() && prevScene)));
     document.body.classList.toggle('show-tsunami', mapOn);
     // Alerte météo complétée par la vigilance Météo-France du même phénomène (tous les départements concernés).
-    mapReq = mapOn ? B.withVigilance(tsu, vig) : null;
+    // Carte de vigilance d'un phénomène : la vue réglée dans le sender (glisser, zoomer) s'applique en plein écran.
+    mapReq = mapOn ? { alert: B.withVigilance(tsu, vig), zoom: tsu && tsu.vigOnly ? miniZoom : null, view: tsu && tsu.vigOnly ? miniView : null } : null;
     document.body.classList.toggle('show-board', boardOn);
     if (boardOn) renderBoard(boardAlert);
     // Mini-carte et tableau : après la carte plein écran, ou à la main.
@@ -1317,6 +1322,18 @@
     inondation: { id: 'demo', category: 'meteo', phenomenon: 2, level: 4, departments: ['30', '34', '07'], title: 'Pluie-inondation : épisode cévenol',
       forecastTable: { kind: 'inondation', rows: [['30', 4, 310, 3.2], ['34', 3, 190, 1.8], ['07', 3, 220, 2.4]].map(([department, level, rain24, river]) => ({ department, level, rain24, river })) } },
   };
+  // Aperçu de la carte de vigilance d'un phénomène (tous verts sauf quelques départements en alerte).
+  if (q.get('demo') === 'vigilance') {
+    const phen = Number(q.get('phen') || 6);
+    const levels = { 13: 5, 83: 4, '06': 4, 30: 3, 34: 3, 84: 3, '04': 2, '05': 2, 26: 2, 38: 2, 69: 2, 75: 2 };
+    const departments = Object.fromEntries(Object.entries(levels).map(([code, level]) => [code, { level, phenomena: [{ id: phen, level, slots: [] }] }]));
+    vig = {
+      updatedAt: new Date().toISOString(), source: 'demo',
+      periods: [{ echeance: 'J', begin: new Date(Date.now() - 3600e3).toISOString(), end: new Date(Date.now() + 23 * 3600e3).toISOString(), departments }],
+    };
+    coastPinned = `vig:${phen}`;
+    manualMap = true;
+  }
   if (q.get('demo') === 'annulation') announceCancel({ category: 'seisme', title: 'Séisme de magnitude 5.2 — Alpes-Maritimes' });
   if (q.get('demo') === 'info') showInfo({ title: 'Exercice M-Alert', body: 'Un exercice d\'alerte aura lieu demain à 10 h. Aucune action est demandée.' });
   const demo = q.get('demo');

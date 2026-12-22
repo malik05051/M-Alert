@@ -371,7 +371,7 @@
     if (!p || !p.departments) return out;
     for (const [code, d] of Object.entries(p.departments)) {
       for (const ph of (d && d.phenomena) || []) {
-        if (Number(ph.id) === Number(phenomenon) && ph.level >= 2) out[code] = Math.max(out[code] || 0, Math.min(4, ph.level));
+        if (Number(ph.id) === Number(phenomenon) && ph.level >= 2) out[code] = Math.max(out[code] || 0, Math.min(5, ph.level));
       }
     }
     return out;
@@ -402,7 +402,7 @@
       for (const ph of (d && d.phenomena) || []) {
         if (!(ph.level >= 2)) continue;
         const g = (by[ph.id] = by[ph.id] || { levels: {} });
-        g.levels[code] = Math.max(g.levels[code] || 0, Math.min(4, ph.level));
+        g.levels[code] = Math.max(g.levels[code] || 0, Math.min(5, ph.level));
       }
     }
     return Object.entries(by).map(([id, g]) => {
@@ -414,6 +414,47 @@
         createdAt: p.begin, updatedAt: p.begin, expiresAt: p.end,
       };
     }).sort((x, y) => y.level - x.level || x.phenomenon - y.phenomenon);
+  }
+
+  /**
+   * Vigilance Météo-France d'un phénomène précis (« vig:<phénomène> »), même si aucun département
+   * n'est en vigilance (tous verts) : carte et mini-carte de l'incrustation OBS.
+   */
+  function vigAlert(vig, phenomenon) {
+    const id = Number(phenomenon);
+    const p = vigPeriod(vig);
+    if (!id || !p) return null;
+    const levels = vigLevelsOf(vig, id);
+    const list = Object.keys(levels).sort();
+    const kind = M && M.alertKind ? M.alertKind({ category: 'meteo', phenomenon: id }).name : `phénomène ${id}`;
+    return {
+      id: `vig:${id}`, vigilance: true, vigOnly: true, allLevels: true, category: 'meteo', phenomenon: id,
+      level: list.length ? Math.max(...list.map((c) => levels[c])) : 1,
+      departments: list, depLevels: levels,
+      title: `Vigilance Météo-France — ${kind}`,
+      createdAt: p.begin, updatedAt: p.begin, expiresAt: p.end,
+    };
+  }
+
+  /**
+   * Cadre de la carte de vigilance d'un phénomène (carte, mini-carte et aperçu du sender) : la carte
+   * occupe la place à gauche du panneau de titre et de légende.
+   */
+  function vigMapRect(W, H) {
+    const panelW = Math.round(W * 0.235);
+    return { panelW, x: W * 0.015, y: H * 0.035, w: W - panelW - W * 0.06, h: H * 0.93 };
+  }
+
+  /** Zone visible de la carte de vigilance selon la vue du sender (même cadrage que la carte dessinée). */
+  function vigFrameBox(alert, { width = 1920, height = 1080, zoom = null, view = null } = {}) {
+    const r = vigMapRect(width, height);
+    if (view && Number.isFinite(view.lat) && Number.isFinite(view.lon) && view.span > 0) {
+      const k = Math.cos((view.lat * Math.PI) / 180);
+      const hlo = (view.span * (r.w / r.h)) / k;
+      return { box: [view.lat - view.span, view.lat + view.span, view.lon - hlo, view.lon + hlo], rect: r, levels: coastLevelsOf(alert) };
+    }
+    const f = coastFrame(alert, { width, height, zoom });
+    return { box: f.box, rect: r, levels: f.levels };
   }
 
   /**
@@ -434,8 +475,8 @@
       return { box: [view.lat - view.span, view.lat + view.span, view.lon - hlo, view.lon + hlo], zoomed: true, mapX: 0, legendW, inset, levels };
     }
     let box = [41.2, 51.2, -5.4, 9.8];
-    // Alerte non côtière (toutes les alertes en mini-carte) : départements entiers.
-    const byDeps = !isCoastal(alert);
+    // Alerte non côtière (toutes les alertes en mini-carte) et vigilance par phénomène : départements entiers.
+    const byDeps = !isCoastal(alert) || Boolean(alert && alert.vigOnly);
     const { deps } = geoData();
     const zoomed = Boolean(zoom) && Object.keys(levels).some((c) => c !== '988' && (byDeps ? deps[c] : (coasts[c] || []).length));
     if (zoomed) {
@@ -468,9 +509,9 @@
     const f = coastFrame(alert, opts);
     const [s, n, we, e] = f.box;
     const k = Math.cos((((s + n) / 2) * Math.PI) / 180);
-    const w = W - f.legendW - f.mapX - W * 0.03; const h = H * 0.92;
-    const scale = Math.min(w / ((e - we) * k), h / (n - s));
-    return { lat: (s + n) / 2, lon: (we + e) / 2, span: h / scale / 2 };
+    const r = alert && alert.vigOnly ? vigMapRect(W, H) : { w: W - f.legendW - f.mapX - W * 0.03, h: H * 0.92 };
+    const scale = Math.min(r.w / ((e - we) * k), r.h / (n - s));
+    return { lat: (s + n) / 2, lon: (we + e) / 2, span: r.h / scale / 2 };
   }
 
   // ---------- Rapport de vigilance M-Alert (PDF, une page par jour, comme le bulletin de Météo-France) ----------
@@ -1062,7 +1103,119 @@
   function setRivers(data) { riverSections = data && Array.isArray(data.sections) ? data.sections : null; }
   const isFloodMap = (a) => Boolean(a) && (a.category || 'meteo') === 'meteo' && [2, 4, 12].includes(Number(a.phenomenon));
 
+  /**
+   * Carte de vigilance d'un phénomène (comme à la télévision) : tous les départements de métropole
+   * colorés selon leur niveau (vert si pas de vigilance), titre « VIGILANCE », nom du phénomène et
+   * légende des niveaux Jaune, Orange, Rouge, Majeure. Fixe (pas de clignotement).
+   */
+  function drawVigilanceMap(canvas, alert, { width = 1920, height = 1080, zoom = null, view = null } = {}) {
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    const W = width; const H = height;
+    ctx.clearRect(0, 0, W, H);
+    // Fond : mer bleu profond, halo plus clair derrière la France.
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#0a2480'); bg.addColorStop(0.5, '#123fa8'); bg.addColorStop(1, '#091f70');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const glow = ctx.createRadialGradient(W * 0.36, H * 0.52, H * 0.05, W * 0.36, H * 0.52, H * 0.62);
+    glow.addColorStop(0, 'rgba(90,150,255,0.32)'); glow.addColorStop(1, 'rgba(10,30,110,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+
+    const { deps } = geoData();
+    const { box, rect, levels } = vigFrameBox(alert, { width, height, zoom, view });
+    const { panelW } = rect;
+    const P = projector(box, rect.x, rect.y, rect.w, rect.h);
+    const fillOf = (code) => VIG_FILL[Math.max(1, Math.min(5, Number(levels[code]) || 1))] || VIG_FILL[1];
+
+    // Remplissage des départements, puis contours blancs par-dessus (limités à la carte : la vue
+    // zoomée ou déplacée ne déborde ni sur le panneau ni sur l'encart).
+    ctx.save();
+    ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
+    for (const code of Object.keys(deps)) {
+      if (code === '988' || !deps[code]) continue;
+      ctx.beginPath();
+      for (const poly of deps[code].polys) pathPoly(ctx, poly, P);
+      ctx.fillStyle = fillOf(code); ctx.fill('evenodd');
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = Math.max(1.5, W * 0.0016); ctx.lineJoin = 'round';
+    for (const code of Object.keys(deps)) {
+      if (code === '988' || !deps[code]) continue;
+      ctx.beginPath();
+      for (const poly of deps[code].polys) pathPoly(ctx, poly, P);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Nouvelle-Calédonie : encart en bas à gauche si un phénomène la concerne.
+    if ((Number(levels['988']) >= 2 || [15, 16].includes(Number(alert.phenomenon))) && deps['988']) {
+      const inset = { x: W * 0.025, y: H * 0.71, w: W * 0.135, h: H * 0.235 };
+      ctx.fillStyle = 'rgba(8,26,96,0.72)'; ctx.fillRect(inset.x, inset.y, inset.w, inset.h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = Math.max(1, W * 0.0012); ctx.strokeRect(inset.x, inset.y, inset.w, inset.h);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.font = `700 ${Math.round(H * 0.024)}px ${FONT}`;
+      ctx.fillText('Nouvelle-Calédonie', inset.x + W * 0.006, inset.y + H * 0.012);
+      const PN = projector([-22.9, -19.5, 163.4, 168.3], inset.x + W * 0.007, inset.y + H * 0.048, inset.w - W * 0.014, inset.h - H * 0.06);
+      ctx.beginPath();
+      for (const poly of deps['988'].polys) pathPoly(ctx, poly, PN);
+      ctx.fillStyle = fillOf('988'); ctx.fill('evenodd');
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = Math.max(1, W * 0.001); ctx.stroke();
+    }
+
+    // Panneau de droite : titre bleu « VIGILANCE », phénomène, légende des niveaux.
+    const px = W - panelW - W * 0.022;
+    const titleH = Math.round(H * 0.086);
+    const titleY = Math.round(H * 0.07);
+    ctx.fillStyle = '#1a3fe0'; ctx.fillRect(px, titleY, panelW, titleH);
+    const tfs = fitText(ctx, 'VIGILANCE', panelW * 0.9, Math.round(titleH * 0.66), 12, '800');
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `800 ${tfs}px ${FONT}`;
+    ctx.fillText('VIGILANCE', px + panelW / 2, titleY + titleH * 0.54);
+
+    const phen = M && M.alertKind ? M.alertKind(alert).name : String(alert.phenomenon || '');
+    const phH = Math.round(H * 0.078);
+    const phY = titleY + titleH + Math.round(H * 0.018);
+    ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(px, phY, panelW, phH);
+    const pfs = fitText(ctx, phen, panelW * 0.9, Math.round(phH * 0.58), 11, '700');
+    ctx.fillStyle = '#fff'; ctx.font = `700 ${pfs}px ${FONT}`;
+    ctx.fillText(phen, px + panelW / 2, phY + phH * 0.54);
+
+    // Légende : les quatre niveaux de vigilance (Majeure, Rouge, Orange, Jaune).
+    const rows = [[5, 'Majeure'], [4, 'Rouge'], [3, 'Orange'], [2, 'Jaune']];
+    const lfs = Math.round(H * 0.04);
+    const rowH = Math.round(lfs * 1.85);
+    const sq = Math.round(lfs * 1.02);
+    const pad = Math.round(lfs * 0.7);
+    const legX = px + Math.round(panelW * 0.06);
+    const legW = Math.round(panelW * 0.88);
+    const legH = rows.length * rowH + pad * 2;
+    const legY = Math.round(H * 0.345);
+    ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(legX, legY, legW, legH);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    rows.forEach(([lv, label], i) => {
+      const cy = legY + pad + i * rowH + rowH / 2;
+      const sx = legX + pad;
+      ctx.fillStyle = VIG_FILL[lv]; ctx.fillRect(sx, cy - sq / 2, sq, sq);
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = Math.max(1, W * 0.001); ctx.strokeRect(sx, cy - sq / 2, sq, sq);
+      ctx.fillStyle = '#fff'; ctx.font = `700 ${lfs}px ${FONT}`;
+      ctx.fillText(label, sx + sq + Math.round(lfs * 0.45), cy + Math.round(lfs * 0.03));
+    });
+    // Note sous la légende : vert = pas de vigilance.
+    const noteFs = Math.round(H * 0.022);
+    const noteY = legY + legH + Math.round(H * 0.035);
+    ctx.fillStyle = VIG_FILL[1]; ctx.fillRect(legX + pad * 0.4, noteY - noteFs * 0.5, noteFs, noteFs);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.font = `600 ${noteFs}px ${FONT}`;
+    ctx.fillText('Vert : pas de vigilance', legX + pad * 0.4 + noteFs + Math.round(noteFs * 0.45), noteY);
+
+    // Source en bas à gauche.
+    const sfs = Math.round(H * 0.022);
+    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = `600 ${sfs}px ${FONT}`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.fillText('Vigilance Météo-France', W * 0.02, H - H * 0.022);
+    return canvas;
+  }
+
   function drawTsunamiMap(canvas, alert, on = true, { width = 1920, height = 1080, zoom = null, view = null } = {}) {
+    // Vigilance d'un phénomène (Météo-France seule) : carte fixe façon journal télévisé.
+    if (alert && alert.vigOnly) return drawVigilanceMap(canvas, alert, { width, height, zoom, view });
     canvas.width = width; canvas.height = height;
     const ctx = canvas.getContext('2d');
     const W = width; const H = height;
@@ -1896,5 +2049,5 @@
   /** Nom français de chaque message (listes du sender). */
   const EVAC_NAMES = Object.fromEntries(Object.entries(EVAC).map(([k, v]) => [k, v.fr[0]]));
 
-  window.MAlertBanner = { drawShindoMap, maxShindo, drawPicto, setRivers, isFloodMap, drawVigReport, vigilancePdf, pdfFromJpegs, evacHtml, evacPng, evacIconSvg, vigLevelsOf, withVigilance, vigAlerts, evacText, evacPlace, evacKindOf, EVAC_KINDS, EVAC_LANGS, EVAC_NAMES, shindoView, allIntensities, drawBanner, drawTsunamiMap, coastView, coastLevelsOf, drawInfo, cancelledInfo, bannerBlob, headerOf, watchOf, placesOf, infoLines, infoParts, deptKm, onLand, shortName, drawZonesMap };
+  window.MAlertBanner = { drawShindoMap, maxShindo, drawPicto, setRivers, isFloodMap, drawVigReport, vigilancePdf, pdfFromJpegs, evacHtml, evacPng, evacIconSvg, vigLevelsOf, withVigilance, vigAlerts, vigAlert, evacText, evacPlace, evacKindOf, EVAC_KINDS, EVAC_LANGS, EVAC_NAMES, shindoView, allIntensities, drawBanner, drawTsunamiMap, coastView, coastLevelsOf, drawInfo, cancelledInfo, bannerBlob, headerOf, watchOf, placesOf, infoLines, infoParts, deptKm, onLand, shortName, drawZonesMap };
 })();
