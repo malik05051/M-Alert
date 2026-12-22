@@ -480,6 +480,17 @@
   }
 
   /**
+   * Carte de vigilance de plusieurs phénomènes, pour un jour donné (0 : aujourd'hui, 1 : demain,
+   * 2 : après-demain, prévu par M-Alert). Niveaux des départements fusionnés (le plus haut l'emporte).
+   * infoLines : jusqu'à 3 lignes de texte (bandeau d'infos, style BFMTV) ; comment : note sous la légende.
+   */
+  function vigMapPreview() {
+    const v = obsState.coast && obsState.coast.vig;
+    if (!v || !v.phenomena || !v.phenomena.length || !window.MAlertBanner.vigMapAlert) return null;
+    return window.MAlertBanner.vigMapAlert(v, v.phenomena, v.day || 0, { infoLines: v.infoLines || [], comment: v.comment || '' });
+  }
+
+  /**
    * Cadre de la carte de vigilance d'un phénomène (carte, mini-carte et aperçu du sender) : la carte
    * occupe la place à gauche du panneau de titre et de légende.
    */
