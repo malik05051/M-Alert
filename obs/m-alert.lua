@@ -24,7 +24,7 @@ obs = obslua
 
 local SOURCE_NAME = "M-Alert"
 -- Version de la page (adresse changée à chaque version : OBS ne garde pas l'ancienne en cache).
-local PAGE_VERSION = "3.4.0"
+local PAGE_VERSION = "3.4.0-redirection"
 local DEFAULT_BASE = "https://malik05051.github.io/M-Alert/obs/"
 -- Écran réduit (comme la NHK) : scène où OBS passe pendant une alerte, et sa source de fond.
 local ALERT_SCENE = "M-Alert (alerte)"
@@ -434,6 +434,7 @@ local OVERLAY_TOGGLES = {
   { cmd = "notsunami", label = "« Aucun risque de tsunami » : afficher / masquer" },
   { cmd = "seavar", label = "« Malgré les variations du niveau de la mer, aucun risque de tsunami » : afficher / masquer" },
   { cmd = "final", label = "« Rapport final » : afficher / masquer" },
+  { cmd = "redirect", label = "Redirection (son Redirection, alerte d'urgence, scène M-Alert) : activer / désactiver" },
   { cmd = "evac", label = "Bandeau de consigne (« Tsunami : évacuez ! ») : afficher / masquer" },
   { cmd = "webcam", label = "Webcam (choisie dans M-Alert-sender) : afficher / masquer" },
 }

@@ -106,8 +106,13 @@
   // « Aucun risque de tsunami » et « Rapport final » en bas à droite.
   let shindoMode = null;
   let shindoKey = '';
+  let shindoInfo = ['', '', '']; // bandeau d'infos BFMTV sur la carte des intensités
   let noTsunamiOn = false; // false, true (« Aucun risque de tsunami ») ou 'sea' (variations du niveau de la mer)
   let finalOn = false;
+  // Redirection (bouton de M-Alert-sender) : alerte d'urgence plein écran, son Redirection, scène M-Alert.
+  let redirectOn = false;
+  let redirectPrevScene = null;
+  let redirectToken = 0;
   // Choisis dans M-Alert-sender : séisme à montrer (sinon celui en cours) et vue de la carte.
   let shindoQuake = null;
   let shindoView = null;
@@ -125,6 +130,7 @@
   function applyObs(o, changed = null) {
     if (!o || fondLayer || bannerLayer) return;
     const part = (k) => !changed || changed.includes(k);
+    if (typeof o.redirect === 'boolean' && part('redirect')) setRedirect(o.redirect);
     // Tsunami / vagues-submersion et missile : automatique (null) ou à la main (true / false).
     const tri = (v) => (v === true || v === false ? v : null);
     if (o.coast && part('coast')) {
@@ -153,6 +159,7 @@
       shindoMode = o.shindo.mode === 'reduced' ? 'full' : ['full', 'mini'].includes(o.shindo.mode) ? o.shindo.mode : null;
       shindoQuake = o.shindo.quake && o.shindo.quake.epicenter ? { category: 'seisme', ...o.shindo.quake } : null;
       shindoView = o.shindo.view || null;
+      shindoInfo = [0, 1, 2].map((i) => String((Array.isArray(o.shindo.infoLines) && o.shindo.infoLines[i]) || '').trim());
     }
     if ((typeof o.notsunami === 'boolean' || o.notsunami === 'sea') && part('notsunami')) noTsunamiOn = o.notsunami;
     if (typeof o.final === 'boolean' && part('final')) finalOn = o.final;
@@ -404,6 +411,7 @@
 
   /** Écran réduit : passe sur la scène de l'alerte (on), ou revient à la scène d'avant (off). */
   function reduce(on) {
+    if (redirectOn) return; // la redirection gère elle-même la scène tant qu'elle est affichée
     if (!reduceScene || !obsApi || !obsApi.setCurrentScene || switching) return;
     if (on && !prevScene) {
       switching = true;
@@ -420,6 +428,63 @@
       prevScene = null;
       document.body.classList.remove('reduced');
     }
+  }
+
+  const REDIRECT_SCENE = 'M-Alert';
+  const FALLBACK_ALERT_SCENE = 'M-Alert (alerte)';
+  /** Scène de la redirection : « M-Alert » si elle existe, sinon la scène d'alerte du script OBS. */
+  function redirectTarget() {
+    return new Promise((resolve) => {
+      const fallback = reduceScene || FALLBACK_ALERT_SCENE;
+      if (!obsApi || !obsApi.getScenes) { resolve(fallback); return; }
+      let done = false;
+      const finish = (names) => {
+        if (done) return;
+        done = true;
+        const has = (n) => names.includes(n);
+        resolve(has(REDIRECT_SCENE) ? REDIRECT_SCENE : has(FALLBACK_ALERT_SCENE) ? FALLBACK_ALERT_SCENE : has(fallback) ? fallback : fallback);
+      };
+      const timer = setTimeout(() => finish([]), 500);
+      try {
+        obsApi.getScenes((list) => {
+          clearTimeout(timer);
+          const names = (Array.isArray(list) ? list : []).map((s) => (typeof s === 'string' ? s : s && s.name)).filter(Boolean);
+          finish(names);
+        });
+      } catch (_) { clearTimeout(timer); finish([]); }
+    });
+  }
+  /** Redirection : son Redirection.mp3, alerte d'urgence plein écran et passage sur la scène M-Alert. */
+  function setRedirect(on) {
+    on = Boolean(on);
+    if (on === redirectOn) return;
+    redirectOn = on;
+    const token = ++redirectToken;
+    document.body.classList.toggle('show-redirect', on);
+    if (!on) {
+      if (!fondLayer && !bannerLayer && window.MAlertSound) { try { window.MAlertSound.stop(); } catch (_) { /* déjà arrêté */ } }
+      const back = redirectPrevScene;
+      redirectPrevScene = null;
+      if (back && obsApi && obsApi.setCurrentScene) { try { obsApi.setCurrentScene(back); } catch (_) { /* accès refusé */ } }
+      return;
+    }
+    // Le bouton est une action explicite : le son est joué même si « son des alertes » est décoché.
+    if (!fondLayer && !bannerLayer && window.MAlertSound) {
+      window.MAlertSound.play({ level: 5, sound: 'redirection' }, { volume: 1, loop: false, file: 'redirection' }).catch(() => {});
+    }
+    if (!obsApi || !obsApi.setCurrentScene) return;
+    redirectTarget().then((target) => {
+      if (token !== redirectToken || !redirectOn) return;
+      const go = (cur) => {
+        if (token !== redirectToken || !redirectOn) return;
+        if (cur === target) return;
+        if (!redirectPrevScene) redirectPrevScene = cur || null;
+        try { obsApi.setCurrentScene(target); } catch (_) { /* accès refusé */ }
+      };
+      if (obsApi.getCurrentScene) {
+        try { obsApi.getCurrentScene((sc) => go(sc && sc.name)); } catch (_) { go(null); }
+      } else go(null);
+    });
   }
 
   // Texte du haut (fond de l'écran réduit, ou texte seul) : des pages qui défilent en boucle, sans
@@ -1023,9 +1088,9 @@
     if (smode) {
       // Terre verte, puis brune une fois le « Rapport final » affiché (comme la NHK).
       // Redessinée à chaque changement : révision, magnitude, profondeur, épicentre, intensités.
-      const sk = `${mapQuake.id}:${mapQuake.revision || 0}:${mapQuake.updatedAt || ''}:${mapQuake.magnitude}:${mapQuake.depth}:${mapQuake.shindo}:${JSON.stringify(mapQuake.epicenter || null)}:${JSON.stringify(mapQuake.intensities || {})}:${smode === 'mini'}:${JSON.stringify(shindoView)}:${finalOn}:${epicenterOn}:${magnitudeOn}`;
+      const sk = `${mapQuake.id}:${mapQuake.revision || 0}:${mapQuake.updatedAt || ''}:${mapQuake.magnitude}:${mapQuake.depth}:${mapQuake.shindo}:${JSON.stringify(mapQuake.epicenter || null)}:${JSON.stringify(mapQuake.intensities || {})}:${smode === 'mini'}:${JSON.stringify(shindoView)}:${finalOn}:${epicenterOn}:${magnitudeOn}:${JSON.stringify(shindoInfo)}`;
       if (sk !== shindoKey) {
-        B.drawShindoMap($('shindoMap'), mapQuake, smode === 'mini' ? { width: 1020, height: 750, mini: true, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn } : { width: 1920, height: 1080, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn });
+        B.drawShindoMap($('shindoMap'), mapQuake, smode === 'mini' ? { width: 1020, height: 750, mini: true, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn, infoLines: shindoInfo } : { width: 1920, height: 1080, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn, infoLines: shindoInfo });
         shindoKey = sk;
       }
     }
@@ -1270,6 +1335,7 @@
     else if (d.cmd === 'final') finalOn = !finalOn;
     else if (d.cmd === 'epicenter') epicenterOn = !epicenterOn;
     else if (d.cmd === 'magnitude') magnitudeOn = !magnitudeOn;
+    else if (d.cmd === 'redirect') setRedirect(!redirectOn);
     else if (d.cmd === 'evac') {
       // Bandeau de consigne : affiché ou masqué (réglages du sender gardés ; sans réglage : celui de l'alerte en cours).
       const on = document.body.classList.contains('show-evac');

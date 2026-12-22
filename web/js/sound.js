@@ -9,6 +9,7 @@
  *   majeur.mp3       alertes majeures (même tsunami, crues…), sauf tremblement de terre
  *   tsunami.mp3      crues, pluie-inondation, tsunami et vagues-submersion (sauf en majeure)
  *   alerte-mobile.mp3 application mobile : alertes orange, rouges et majeures (sauf tremblement de terre)
+ *   redirection.mp3   bouton « Redirection » : alerte d'urgence jouée dans OBS
  * Sons envoyés dans M-Alert-sender (.mp3) : « custom:<id> », lus sur le serveur (/api/sounds/<id>.mp3) ;
  * s'ils ne se chargent pas (hors ligne), le son d'origine est joué à la place.
  * Si un fichier manque ou ne peut pas être lu, une sirène synthétique est jouée.
@@ -126,7 +127,7 @@
   // tsunami, seisme (les trois sons de séisme), countdown. file vide : son par défaut ;
   // volume : de 0 à 1, multiplie le volume général.
   let custom = {};
-  const SOUND_FILES = ['information', 'eew', 'rouge', 'majeur', 'tsunami', 'alerte-mobile', 'seisme-eew', 'seisme-eew2', 'seisme-leger', 'countdown'];
+  const SOUND_FILES = ['information', 'eew', 'rouge', 'majeur', 'tsunami', 'alerte-mobile', 'seisme-eew', 'seisme-eew2', 'seisme-leger', 'countdown', 'redirection'];
   // Application mobile (Android, iOS) : son d'alerte mobile pour l'orange, le rouge et le majeur.
   const MOBILE = /\bmobile-app\b/.test(document.documentElement.className) || Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 

@@ -13,6 +13,7 @@ Sons d'alerte M-Alert
   tsunami.mp3      -> crues, pluie-inondation, tsunami et vagues-submersion (sauf en Majeure)
   alerte-mobile.mp3 -> application mobile (Android, iOS) : alertes Orange, Rouges et Majeures
                       (sauf tremblement de terre), dans l'application et dans les notifications
+  redirection.mp3  -> bouton « Redirection » : alerte d'urgence jouée dans OBS
 
 Pour changer un son, remplacez le fichier en gardant son nom.
 Si un fichier manque, M-Alert joue une sirène synthétique.
