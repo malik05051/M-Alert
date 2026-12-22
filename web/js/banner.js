@@ -1263,7 +1263,7 @@
       }
     }
 
-    // Panneau de droite : titre bleu « VIGILANCE », noms des phénomènes, légende, note, commentaire.
+    // Panneau de droite : titre bleu « VIGILANCE », jour, noms des phénomènes, légende, note, commentaire.
     const px = W - panelW - W * 0.022;
     const titleH = Math.round(H * 0.086);
     const titleY = Math.round(H * 0.07);
@@ -1273,11 +1273,21 @@
     ctx.font = `800 ${tfs}px ${FONT}`;
     ctx.fillText('VIGILANCE', px + panelW / 2, titleY + titleH * 0.54);
 
+    // Jour choisi dans le sender, juste sous « VIGILANCE ».
+    const dayLabels = ['Aujourd’hui', 'Demain', 'Après-demain'];
+    const dayH = Math.round(H * 0.052);
+    const dayY = titleY + titleH + Math.round(H * 0.016);
+    ctx.fillStyle = '#fff'; ctx.fillRect(px, dayY, panelW, dayH);
+    ctx.fillStyle = '#143a86'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `800 ${Math.round(dayH * 0.58)}px ${FONT}`;
+    ctx.fillText(dayLabels[[0, 1, 2].includes(Number(alert.day)) ? Number(alert.day) : 0], px + panelW / 2, dayY + dayH * 0.53);
+
     // Phénomènes : leurs noms seulement ; les pictogrammes sont sur les départements concernés.
     const shown = phenIds.slice(0, 3);
+    const hasMore = phenIds.length > shown.length;
     const phRowH = Math.round(H * 0.052);
-    const phY = titleY + titleH + Math.round(H * 0.016);
-    const phH = Math.max(1, shown.length) * phRowH;
+    const phY = dayY + dayH + Math.round(H * 0.012);
+    const phH = Math.max(1, shown.length + (hasMore ? 0.65 : 0)) * phRowH;
     ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(px, phY, panelW, phH);
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const phFs = Math.round(phRowH * 0.62);
@@ -1288,10 +1298,10 @@
       ctx.font = `700 ${fs}px ${FONT}`;
       ctx.fillText(label, px + panelW / 2, phY + phRowH * (i + 0.5));
     });
-    if (phenIds.length > shown.length) {
+    if (hasMore) {
       ctx.font = `600 ${Math.round(phRowH * 0.5)}px ${FONT}`;
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.fillText(`+${phenIds.length - shown.length}`, px + panelW / 2, phY + phRowH * shown.length + Math.round(phRowH * 0.3));
+      ctx.fillText(`+${phenIds.length - shown.length}`, px + panelW / 2, phY + phRowH * (shown.length + 0.32));
     }
 
     // Légende : les quatre niveaux de vigilance (Majeure, Rouge, Orange, Jaune).
