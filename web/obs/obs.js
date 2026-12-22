@@ -116,6 +116,7 @@
   // Webcam et bandeau d'évacuation, choisis et placés dans M-Alert-sender.
   let webcamState = null;
   let vig = null; // vigilance Météo-France (cartes et mini-cartes : départements du même phénomène)
+  let vigMap = null; // carte de vigilance choisie dans le sender : { phenomena, day, infoLines, comment }
   let evacState = null;
   /**
    * État de l'incrustation envoyé par M-Alert-sender (message « obs », et à la connexion). changed :
@@ -134,6 +135,11 @@
       const v = o.coast.view;
       miniView = v && Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.span > 0 ? { lat: v.lat, lon: v.lon, span: v.span } : null;
       coastPinned = typeof o.coast.alert === 'string' && o.coast.alert ? o.coast.alert : null;
+      const vm = o.coast.vig;
+      vigMap = vm && Array.isArray(vm.phenomena) && vm.phenomena.length
+        ? { phenomena: vm.phenomena.map(Number).filter((id) => id >= 1 && id <= 16), day: [0, 1, 2].includes(Number(vm.day)) ? Number(vm.day) : 0,
+          infoLines: Array.isArray(vm.infoLines) ? vm.infoLines.map((s) => String(s || '')).slice(0, 3) : [], comment: typeof vm.comment === 'string' ? vm.comment : '' }
+        : null;
       boardCycle = [0, 5, 8, 12].includes(Number(o.coast.cycle)) ? Number(o.coast.cycle) : 8;
       boardPageWanted = Math.max(0, Number(o.coast.page) || 0);
     }
@@ -911,7 +917,8 @@
     // « vig:<phénomène> » : vigilance Météo-France d'un phénomène (même si tous les départements sont verts),
     // choisie dans le sender ; la vue déplacée ou zoomée dans le sender s'applique aussi à la carte pleine.
     const vigPinned = coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4)) : null;
-    const pinnedAny = coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null;
+    const vigMapPinned = vigMap && B.vigMapAlert ? B.vigMapAlert(vig, vigMap.phenomena, vigMap.day, { infoLines: vigMap.infoLines, comment: vigMap.comment }) : null;
+    const pinnedAny = vigMapPinned || (coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null);
     // Alerte de la carte annulée (fausse alerte) : la carte reste le temps de l'annonce, avec le cadre bleu.
     const voidCoast = cancelOn() && isMap(cancelled.alert) && cancelled.alert.id === coastId && manualMap !== false ? cancelled.alert : null;
     const tsu = manualMap === false ? null : (manualMap === true ? pinnedAny || coastList[0] || lastCoast

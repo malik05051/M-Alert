@@ -446,6 +446,40 @@
   }
 
   /**
+   * Carte de vigilance de plusieurs phénomènes, pour un jour donné (0 : aujourd'hui, 1 : demain,
+   * 2 : après-demain, prévu par M-Alert). Niveaux des départements fusionnés (le plus haut l'emporte).
+   * infoLines : jusqu'à 3 lignes de texte (bandeau d'infos, style BFMTV) ; comment : note sous la légende.
+   */
+  function vigMapAlert(vig, phenomena, day = 0, opts = {}) {
+    const ids = (Array.isArray(phenomena) ? phenomena : [phenomena]).map(Number).filter((id) => id >= 1 && id <= 16);
+    if (!ids.length) return null;
+    const p = day === 2 ? (vig && vig.outlook) || null : ((vig && vig.periods) || [])[day] || null;
+    if (!p) return null;
+    const levels = {};
+    const depPhenomena = {};
+    for (const id of ids) {
+      for (const [code, d] of Object.entries(p.departments || {})) {
+        for (const ph of (d && d.phenomena) || []) {
+          if (Number(ph.id) !== id || Number(ph.level) < 2) continue;
+          levels[code] = Math.max(levels[code] || 0, Math.min(5, Number(ph.level)));
+          (depPhenomena[code] ||= []).push(id);
+        }
+      }
+    }
+    const list = Object.keys(levels).sort();
+    const kind = ids.map((id) => (M && M.alertKind ? M.alertKind({ category: 'meteo', phenomenon: id }).name : `phénomène ${id}`));
+    return {
+      id: `vig:${ids.join(',')}`, vigilance: true, vigOnly: true, allLevels: true, category: 'meteo',
+      phenomenon: ids[0], phenomena: ids, day, outlook: day === 2,
+      level: list.length ? Math.max(...list.map((c) => levels[c])) : 1,
+      departments: list, depLevels: levels, depPhenomena,
+      title: `Vigilance ${day === 2 ? 'M-Alert' : 'Météo-France'} — ${kind.join(', ')}`,
+      infoLines: opts.infoLines || null, comment: opts.comment || null,
+      createdAt: p.begin, updatedAt: p.begin, expiresAt: p.end, begin: p.begin, end: p.end,
+    };
+  }
+
+  /**
    * Cadre de la carte de vigilance d'un phénomène (carte, mini-carte et aperçu du sender) : la carte
    * occupe la place à gauche du panneau de titre et de légende.
    */
@@ -658,9 +692,11 @@
     const flake = (cx0, cy0, rr) => { for (let k = 0; k < 3; k++) { const t = (k * Math.PI) / 3; line([[cx0 - Math.cos(t) * rr, cy0 - Math.sin(t) * rr], [cx0 + Math.cos(t) * rr, cy0 + Math.sin(t) * rr]]); } };
     switch (id) {
       case 3: // orages : éclair
+      case 15: // fortes pluies-orages
         ctx.beginPath(); ctx.moveTo(2, -10); ctx.lineTo(-4, 1); ctx.lineTo(0.5, 1); ctx.lineTo(-2, 10); ctx.lineTo(5, -2); ctx.lineTo(0.5, -2); ctx.closePath(); ctx.fill();
         break;
       case 2: // pluie-inondation : nuage, gouttes, eau
+      case 12: // inondation
         // Nuage et gouttes en haut, eau en bas, bien séparés.
         // Gouttes et rivière centrées sous le nuage (de -8 à +8).
         cloud(-5); line([[-3.5, 0.5], [-4.5, 3]]); line([[0.5, 0.5], [-0.5, 3]]); line([[4.5, 0.5], [3.5, 3]]); wave(9.5, 8);
@@ -669,11 +705,13 @@
         wave(-4); wave(0); wave(4);
         break;
       case 1: // vent violent : lignes et volutes
+      case 14: // tempête
         ctx.beginPath(); ctx.moveTo(-9, -3); ctx.lineTo(4, -3); ctx.arc(4, -6, 3, Math.PI / 2, -Math.PI * 0.9, true); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(-9, 1); ctx.lineTo(7, 1); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(-9, 5); ctx.lineTo(2, 5); ctx.arc(2, 8, 3, -Math.PI / 2, Math.PI * 0.9); ctx.stroke();
         break;
       case 9: // vagues-submersion : vague qui déferle sur une digue
+      case 16: // forte houle
         ctx.beginPath(); ctx.moveTo(-10, 6); ctx.quadraticCurveTo(-6, -8, 2, -6); ctx.quadraticCurveTo(-3, -3, 0, 1); ctx.quadraticCurveTo(4, -2, 6, 3); ctx.stroke();
         ctx.fillRect(5, 1, 5, 7); line([[-10, 8], [10, 8]]);
         break;
@@ -689,6 +727,9 @@
       case 8: // avalanches : montagne et coulée
         line([[-10, 8], [-2, -7], [3, 1], [6, -3], [10, 8], [-10, 8]]);
         ctx.beginPath(); ctx.arc(1, 4, 2, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(-3, 6, 1.4, 0, Math.PI * 2); ctx.fill();
+        break;
+      case 10: // tornade : entonnoir
+        line([[-9, -8], [9, -8], [6, -4], [-6, -4], [-3, 0], [5, 0], [2, 4], [-2, 4], [0, 9]]);
         break;
       default:
         ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill();
@@ -1130,6 +1171,8 @@
     glow.addColorStop(0, 'rgba(90,150,255,0.32)'); glow.addColorStop(1, 'rgba(10,30,110,0)');
     ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
 
+    const phenIds = (alert.phenomena && alert.phenomena.length ? alert.phenomena : [Number(alert.phenomenon)]).map(Number).filter((id) => id >= 1 && id <= 16);
+    const infoLines = (alert.infoLines || []).map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3);
     const { deps } = geoData();
     const { box, rect, levels } = vigFrameBox(alert, { width, height, zoom, view });
     const { panelW } = rect;
@@ -1153,10 +1196,38 @@
       for (const poly of deps[code].polys) pathPoly(ctx, poly, P);
       ctx.stroke();
     }
+    // Comme sur les cartes de télévision : le pictogramme est posé directement sur chaque
+    // département concerné, et non dans le panneau de titre. Si plusieurs phénomènes touchent le
+    // même département, leurs pictogrammes sont rapprochés autour de son centre.
+    for (const [code, level] of Object.entries(levels)) {
+      const d = deps[code];
+      if (code === '988' || !d || Number(level) < 2) continue;
+      const ids = alert.depPhenomena && Array.isArray(alert.depPhenomena[code])
+        ? [...new Set(alert.depPhenomena[code].map(Number))]
+        : phenIds;
+      if (!ids.length) continue;
+      const [lat, lon] = labelPoint(d);
+      const [cx, cy] = P(lat, lon);
+      const shown = ids.slice(0, 3);
+      const radius = Math.max(8, Math.round(H * (shown.length > 1 ? 0.012 : 0.015)));
+      const gap = radius * 1.45;
+      shown.forEach((id, i) => {
+        const x = cx + (i - (shown.length - 1) / 2) * gap;
+        ctx.beginPath(); ctx.arc(x, cy, radius, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = Math.max(1, W * 0.0008); ctx.stroke();
+        drawPicto(ctx, id, x, cy, radius * 0.82);
+      });
+    }
     ctx.restore();
+
+    // Bandeau d'infos (style BFMTV) en bas, s'il y a du texte : remonte l'encart de Nouvelle-Calédonie.
+    const bandH = infoLines.length ? Math.round(H * (0.05 + infoLines.length * 0.055)) : 0;
+    const bandY = H - bandH;
     // Nouvelle-Calédonie : encart en bas à gauche si un phénomène la concerne.
-    if ((Number(levels['988']) >= 2 || [15, 16].includes(Number(alert.phenomenon))) && deps['988']) {
-      const inset = { x: W * 0.025, y: H * 0.71, w: W * 0.135, h: H * 0.235 };
+    const ncPh = [15, 16].some((id) => phenIds.includes(id));
+    if ((Number(levels['988']) >= 2 || ncPh) && deps['988']) {
+      const inset = { x: W * 0.025, y: Math.round(bandH ? H * 0.5 : H * 0.71), w: W * 0.135, h: H * 0.235 };
       ctx.fillStyle = 'rgba(8,26,96,0.72)'; ctx.fillRect(inset.x, inset.y, inset.w, inset.h);
       ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = Math.max(1, W * 0.0012); ctx.strokeRect(inset.x, inset.y, inset.w, inset.h);
       ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
@@ -1167,9 +1238,26 @@
       for (const poly of deps['988'].polys) pathPoly(ctx, poly, PN);
       ctx.fillStyle = fillOf('988'); ctx.fill('evenodd');
       ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = Math.max(1, W * 0.001); ctx.stroke();
+      const ncIds = alert.depPhenomena && Array.isArray(alert.depPhenomena['988'])
+        ? [...new Set(alert.depPhenomena['988'].map(Number))]
+        : (Number(levels['988']) >= 2 ? phenIds : []);
+      if (ncIds.length) {
+        const [lat, lon] = labelPoint(deps['988']);
+        const [cx, cy] = PN(lat, lon);
+        const shown = ncIds.slice(0, 3);
+        const radius = Math.max(7, Math.round(H * 0.012));
+        const gap = radius * 1.45;
+        shown.forEach((id, i) => {
+          const x = cx + (i - (shown.length - 1) / 2) * gap;
+          ctx.beginPath(); ctx.arc(x, cy, radius, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = Math.max(1, W * 0.0008); ctx.stroke();
+          drawPicto(ctx, id, x, cy, radius * 0.82);
+        });
+      }
     }
 
-    // Panneau de droite : titre bleu « VIGILANCE », phénomène, légende des niveaux.
+    // Panneau de droite : titre bleu « VIGILANCE », noms des phénomènes, légende, note, commentaire.
     const px = W - panelW - W * 0.022;
     const titleH = Math.round(H * 0.086);
     const titleY = Math.round(H * 0.07);
@@ -1179,25 +1267,37 @@
     ctx.font = `800 ${tfs}px ${FONT}`;
     ctx.fillText('VIGILANCE', px + panelW / 2, titleY + titleH * 0.54);
 
-    const kindName = M && M.alertKind ? M.alertKind(alert).name : '';
-    const phen = alert.vigOnly || Number(alert.phenomenon) ? (kindName || String(alert.phenomenon || '')) : (alert.title || kindName);
-    const phH = Math.round(H * 0.078);
-    const phY = titleY + titleH + Math.round(H * 0.018);
+    // Phénomènes : leurs noms seulement ; les pictogrammes sont sur les départements concernés.
+    const shown = phenIds.slice(0, 3);
+    const phRowH = Math.round(H * 0.052);
+    const phY = titleY + titleH + Math.round(H * 0.016);
+    const phH = Math.max(1, shown.length) * phRowH;
     ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(px, phY, panelW, phH);
-    const pfs = fitText(ctx, phen, panelW * 0.9, Math.round(phH * 0.58), 11, '700');
-    ctx.fillStyle = '#fff'; ctx.font = `700 ${pfs}px ${FONT}`;
-    ctx.fillText(phen, px + panelW / 2, phY + phH * 0.54);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const phFs = Math.round(phRowH * 0.62);
+    shown.forEach((id, i) => {
+      const k = (M && M.alertKind ? M.alertKind({ category: 'meteo', phenomenon: id }) : null) || { name: `phénomène ${id}` };
+      const label = k.name;
+      const fs = fitText(ctx, label, panelW * 0.86, phFs, 11, '700');
+      ctx.font = `700 ${fs}px ${FONT}`;
+      ctx.fillText(label, px + panelW / 2, phY + phRowH * (i + 0.5));
+    });
+    if (phenIds.length > shown.length) {
+      ctx.font = `600 ${Math.round(phRowH * 0.5)}px ${FONT}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillText(`+${phenIds.length - shown.length}`, px + panelW / 2, phY + phRowH * shown.length + Math.round(phRowH * 0.3));
+    }
 
     // Légende : les quatre niveaux de vigilance (Majeure, Rouge, Orange, Jaune).
     const rows = [[5, 'Majeure'], [4, 'Rouge'], [3, 'Orange'], [2, 'Jaune']];
-    const lfs = Math.round(H * 0.04);
-    const rowH = Math.round(lfs * 1.85);
+    const lfs = Math.round(H * 0.038);
+    const rowH = Math.round(lfs * 1.72);
     const sq = Math.round(lfs * 1.02);
-    const pad = Math.round(lfs * 0.7);
+    const pad = Math.round(lfs * 0.62);
     const legX = px + Math.round(panelW * 0.06);
     const legW = Math.round(panelW * 0.88);
     const legH = rows.length * rowH + pad * 2;
-    const legY = Math.round(H * 0.345);
+    const legY = phY + phH + Math.round(H * 0.018);
     ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(legX, legY, legW, legH);
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     rows.forEach(([lv, label], i) => {
@@ -1209,18 +1309,57 @@
       ctx.fillText(label, sx + sq + Math.round(lfs * 0.45), cy + Math.round(lfs * 0.03));
     });
     // Note sous la légende : vert = pas de vigilance.
-    const noteFs = Math.round(H * 0.022);
-    const noteY = legY + legH + Math.round(H * 0.035);
+    const noteFs = Math.round(H * 0.02);
+    const noteY = legY + legH + Math.round(H * 0.026);
     ctx.fillStyle = VIG_FILL[1]; ctx.fillRect(legX + pad * 0.4, noteY - noteFs * 0.5, noteFs, noteFs);
     ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.font = `600 ${noteFs}px ${FONT}`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillText('Vert : pas de vigilance', legX + pad * 0.4 + noteFs + Math.round(noteFs * 0.45), noteY);
 
-    // Source en bas à gauche.
-    const sfs = Math.round(H * 0.022);
-    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = `600 ${sfs}px ${FONT}`;
-    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-    const src = alert.vigOnly ? 'Vigilance Météo-France' : alert.withVigilance ? 'Vigilance Météo-France + M-Alert' : 'Vigilance M-Alert';
-    ctx.fillText(src, W * 0.02, H - H * 0.022);
+    // Commentaire sous la légende (écrit dans le sender).
+    if (alert.comment) {
+      const comTop = noteY + noteFs + Math.round(H * 0.02);
+      const panelBottom = rect.y + rect.h;
+      const avail = Math.max(0, panelBottom - comTop);
+      let fs = Math.round(H * 0.024);
+      let lines = [String(alert.comment)];
+      for (; fs >= 9; fs -= 1) {
+        ctx.font = `600 ${fs}px ${FONT}`;
+        lines = wrap(ctx, String(alert.comment), legW);
+        if (lines.length * fs * 1.3 <= avail) break;
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.font = `600 ${fs}px ${FONT}`;
+      const maxLines = Math.max(1, Math.floor(avail / (fs * 1.3)));
+      lines.slice(0, maxLines).forEach((line, i) => {
+        ctx.fillText(line, legX + pad * 0.4, comTop + i * fs * 1.3);
+      });
+    }
+
+    // Source en haut à gauche (sur la mer).
+    const sfs = Math.round(H * 0.02);
+    ctx.fillStyle = 'rgba(255,255,255,0.72)'; ctx.font = `600 ${sfs}px ${FONT}`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    const src = alert.vigOnly ? (alert.outlook ? 'Prévision M-Alert (après-demain)' : 'Vigilance Météo-France') : alert.withVigilance ? 'Vigilance Météo-France + M-Alert' : 'Vigilance M-Alert';
+    ctx.fillText(src, W * 0.02, H * 0.045);
+
+    // Bandeau d'infos en bas (3 lignes au plus, style BFMTV, sans « URGENT » ni « ALERTE INFO »).
+    if (bandH) {
+      ctx.fillStyle = 'rgba(6,18,48,0.92)'; ctx.fillRect(0, bandY, W, bandH);
+      ctx.fillStyle = '#d32f2f'; ctx.fillRect(0, bandY, Math.round(W * 0.012), bandH);
+      const padX = Math.round(W * 0.035);
+      const lineH = Math.round(H * 0.055);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      infoLines.forEach((t, i) => {
+        const head = i === 0;
+        const fs = head ? Math.round(H * 0.036) : Math.round(H * 0.028);
+        const y = bandY + Math.round(H * 0.02) + i * lineH;
+        const f = fitText(ctx, t, W - padX * 2 - Math.round(W * 0.012), fs, head ? 14 : 11, head ? '800' : '600');
+        ctx.font = `${head ? '800' : '600'} ${f}px ${FONT}`;
+        ctx.fillStyle = '#fff';
+        ctx.fillText(t, Math.round(W * 0.012) + padX, y);
+      });
+    }
     return canvas;
   }
 
@@ -2060,5 +2199,5 @@
   /** Nom français de chaque message (listes du sender). */
   const EVAC_NAMES = Object.fromEntries(Object.entries(EVAC).map(([k, v]) => [k, v.fr[0]]));
 
-  window.MAlertBanner = { drawShindoMap, maxShindo, drawPicto, setRivers, isFloodMap, isVigilanceMap, drawVigReport, vigilancePdf, pdfFromJpegs, evacHtml, evacPng, evacIconSvg, vigLevelsOf, withVigilance, vigAlerts, vigAlert, evacText, evacPlace, evacKindOf, EVAC_KINDS, EVAC_LANGS, EVAC_NAMES, shindoView, allIntensities, drawBanner, drawTsunamiMap, coastView, coastLevelsOf, drawInfo, cancelledInfo, bannerBlob, headerOf, watchOf, placesOf, infoLines, infoParts, deptKm, onLand, shortName, drawZonesMap };
+  window.MAlertBanner = { drawShindoMap, maxShindo, drawPicto, setRivers, isFloodMap, isVigilanceMap, drawVigReport, vigilancePdf, pdfFromJpegs, evacHtml, evacPng, evacIconSvg, vigLevelsOf, withVigilance, vigAlerts, vigAlert, vigMapAlert, evacText, evacPlace, evacKindOf, EVAC_KINDS, EVAC_LANGS, EVAC_NAMES, shindoView, allIntensities, drawBanner, drawTsunamiMap, coastView, coastLevelsOf, drawInfo, cancelledInfo, bannerBlob, headerOf, watchOf, placesOf, infoLines, infoParts, deptKm, onLand, shortName, drawZonesMap };
 })();
