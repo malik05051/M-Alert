@@ -1,7 +1,3 @@
-## M-Alert 3.3.3
+## M-Alert 3.3.4
 
-- **Échelle de Mercalli** : dans les réglages (« Échelle d'intensité »), au choix l'échelle japonaise shindo (0 à 7) ou l'échelle de Mercalli modifiée (I à XII, équivalent approché) ; elle s'applique à la carte des intensités, aux alertes de tremblement de terre, au réglage « Intensité minimale chez moi » et aux notifications des téléphones (« Intensité attendue : V (Mercalli) »).
-- **Carte Vigilance** : une alerte crues sur des tronçons colore désormais ses départements, comme les autres alertes ; les tronçons colorés ne s'affichent plus que sur la carte Vigicrues.
-- Emojis retirés du bouton « PDF » et du message « Aucune alerte en cours. ».
-- **OBS** : avec la mini-carte des intensités, « Rapport final » s'affiche dans la mini-carte (en bas à droite, à sa taille) au lieu du coin de l'écran.
-- **OBS** : l'incrustation se recharge toute seule quand une nouvelle version est en ligne (vérification toutes les 5 minutes, rechargement seulement quand rien n'est affiché).
+- **OBS — carte de vigilance d'un phénomène** : tous les départements colorés selon leur niveau (vert si pas de vigilance), titre « VIGILANCE », nom du phénomène, légende Jaune, Orange, Rouge, Majeure et encart Nouvelle-Calédonie. Choisie dans M-Alert-sender, elle s'affiche en carte plein écran et se déplace ou se zoome depuis l'aperçu du sender. Aperçu sans serveur : `demo=vigilance` (`phen=6` par défaut).
