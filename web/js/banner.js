@@ -454,11 +454,15 @@
     const ids = (Array.isArray(phenomena) ? phenomena : [phenomena]).map(Number).filter((id) => id >= 1 && id <= 16);
     if (!ids.length) return null;
     const p = day === 2 ? (vig && vig.outlook) || null : ((vig && vig.periods) || [])[day] || null;
-    if (!p) return null;
+    // Jour pas encore prévu (après-demain sans prévision, par exemple) : carte quand même, tous les
+    // départements verts, pour garder le jour choisi, le commentaire et le bandeau d'infos.
+    if (!p && !vig) return null;
+    const periodBegin = p ? p.begin : (vig.updatedAt || new Date().toISOString());
+    const periodEnd = p ? p.end : periodBegin;
     const levels = {};
     const depPhenomena = {};
     for (const id of ids) {
-      for (const [code, d] of Object.entries(p.departments || {})) {
+      for (const [code, d] of Object.entries((p && p.departments) || {})) {
         for (const ph of (d && d.phenomena) || []) {
           if (Number(ph.id) !== id || Number(ph.level) < 2) continue;
           levels[code] = Math.max(levels[code] || 0, Math.min(5, Number(ph.level)));
@@ -475,7 +479,7 @@
       departments: list, depLevels: levels, depPhenomena,
       title: `Vigilance ${day === 2 ? 'M-Alert' : 'Météo-France'} — ${kind.join(', ')}`,
       infoLines: opts.infoLines || null, comment: opts.comment || null,
-      createdAt: p.begin, updatedAt: p.begin, expiresAt: p.end, begin: p.begin, end: p.end,
+      createdAt: periodBegin, updatedAt: periodBegin, expiresAt: periodEnd, begin: periodBegin, end: periodEnd,
     };
   }
 

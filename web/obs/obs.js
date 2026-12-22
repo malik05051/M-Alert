@@ -466,6 +466,8 @@
       const back = redirectPrevScene;
       redirectPrevScene = null;
       if (back && obsApi && obsApi.setCurrentScene) { try { obsApi.setCurrentScene(back); } catch (_) { /* accès refusé */ } }
+      // La carte préparée reste affichée : on redessine l'incrustation tout de suite après avoir retiré le voile.
+      if (typeof render === 'function') { try { render(); drawMaps(true); } catch (_) { /* rendu déjà en cours */ } }
       return;
     }
     // Le bouton est une action explicite : le son est joué même si « son des alertes » est décoché.

@@ -98,7 +98,8 @@
       // getBoundsZoom est borné par le zoom minimum actuel : on le relâche avant le calcul,
       // sinon il ne pourrait jamais redescendre quand la fenêtre rétrécit.
       map.options.minZoom = 0;
-      map.setMinZoom(map.getBoundsZoom(FRANCE_BOUNDS));
+      // Un cran de dézoom en plus que la France entière : les contours restent visibles avec une marge.
+      map.setMinZoom(Math.max(0, map.getBoundsZoom(FRANCE_BOUNDS) - 1));
     }
     updateMinZoom();
 
