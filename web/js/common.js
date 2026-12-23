@@ -585,6 +585,20 @@
     return PHENOMENA[alert.phenomenon] || PHENOMENA[0];
   }
 
+  /** Clé du type d'alerte : « meteo:<phénomène> » ou la catégorie (« seisme », « tsunami »…). */
+  function alertKindKey(alert) {
+    const a = own(alert);
+    const cat = categoryOf(a);
+    return cat === 'meteo' ? `meteo:${Number(a.phenomenon) || 0}` : cat;
+  }
+
+  /** Texte du bandeau rouge en haut : « Alerte de tremblement de terre », « Alerte d'inondation »… */
+  function alertTopText(alert) {
+    const name = String(alertKind(alert).name || 'alerte');
+    const text = name.charAt(0).toLowerCase() + name.slice(1);
+    return `Alerte ${/^[aeiouyàâäéèêëîïôöùûüh]/i.test(text) ? "d'" : 'de '}${text}`;
+  }
+
   /** Consignes : celles saisies, sinon les consignes types (dès le jaune / l'avis ; pas pour une information). */
   function adviceFor(alert) {
     alert = own(alert);
@@ -873,7 +887,7 @@
   window.MAlert = {
     appIdentity,
     PHENOMENA, CATEGORIES, CATEGORY_ADVICE, VIGILANCE, LEVELS, ADVICE, vigilanceBadge, periodDate,
-    categoryOf, alertKind, adviceFor, isCritical, inGeoZone, inPolygon, setLevelNames, LEVEL_NAMES, MALERT_LEVELS, levelLabel, untilText, TORNADO_PHENOMENON, EF_LEVEL, isTornado, tornadoSummary, SHINDO, SHINDO_ORDER, MERCALLI, setIntensityScale, intensityLabel, intensityScaleName, getIntensityScale: () => intensityScale, quakeSummary, tsunamiSummary, sourceLabel, sourceShort, SOURCES, estimateIntensity, toShindo, CATEGORY_LEVELS, TSUNAMI_LEVELS, specialLevel, levelsKey, isTsunami, alertLevelLabel, alertLevelName,
+    categoryOf, alertKind, alertKindKey, alertTopText, adviceFor, isCritical, inGeoZone, inPolygon, setLevelNames, LEVEL_NAMES, MALERT_LEVELS, levelLabel, untilText, TORNADO_PHENOMENON, EF_LEVEL, isTornado, tornadoSummary, SHINDO, SHINDO_ORDER, MERCALLI, setIntensityScale, intensityLabel, intensityScaleName, getIntensityScale: () => intensityScale, quakeSummary, tsunamiSummary, sourceLabel, sourceShort, SOURCES, estimateIntensity, toShindo, CATEGORY_LEVELS, TSUNAMI_LEVELS, specialLevel, levelsKey, isTsunami, alertLevelLabel, alertLevelName,
     FIRE_PHENOMENON, FIRE_TYPES, FIRE_ADVICE, fireSummary, quakeMethod, quakeMethodTag, QUAKE_METHODS, seaObsText, riverStationText, riverObsText, isFloodAlert, webcamKind, heightText, heightParts, arrivalFix, POLLUTION_TYPES, POLLUTANTS, pollutionSummary, forecastOriginText,
     escapeHtml, formatDateTime, formatTime, relativeTime, clockText,
     TIME_ZONES, chosenTimeZone, setTimeZone, timeZone, timeZoneLabel, allTimeZones, deviceTimeZone, zonedInstant, toLocalInput, fromLocalInput, zonedDate, forecastTime,

@@ -349,7 +349,7 @@
    * météo de M-Alert (pluie-inondation, vent violent, orages…), même hors vigilance Météo-France.
    */
   function isVigilanceMap(alert) {
-    return Boolean(alert) && (alert.vigOnly || (alert.category || 'meteo') === 'meteo');
+    return Boolean(alert) && alert.vigStyle !== 'mini' && (alert.vigOnly || (alert.category || 'meteo') === 'meteo');
   }
 
   function coastLevelsOf(alert) {
@@ -427,9 +427,11 @@
 
   /**
    * Vigilance Météo-France d'un phénomène précis (« vig:<phénomène> »), même si aucun département
-   * n'est en vigilance (tous verts) : carte et mini-carte de l'incrustation OBS.
+   * n'est en vigilance (tous verts). style 'vigilance' : carte de vigilance façon journal télévisé ;
+   * style 'mini' : carte standard (couleurs des départements, comme avant), en plein écran comme en
+   * mini-carte.
    */
-  function vigAlert(vig, phenomenon) {
+  function vigAlert(vig, phenomenon, { style = 'mini' } = {}) {
     const id = Number(phenomenon);
     const p = vigPeriod(vig);
     if (!id || !p) return null;
@@ -438,6 +440,7 @@
     const kind = M && M.alertKind ? M.alertKind({ category: 'meteo', phenomenon: id }).name : `phénomène ${id}`;
     return {
       id: `vig:${id}`, vigilance: true, vigOnly: true, allLevels: true, category: 'meteo', phenomenon: id,
+      vigStyle: style === 'vigilance' ? 'vigilance' : 'mini',
       level: list.length ? Math.max(...list.map((c) => levels[c])) : 1,
       departments: list, depLevels: levels,
       title: `Vigilance Météo-France — ${kind}`,
@@ -448,7 +451,7 @@
   /**
    * Carte de vigilance de plusieurs phénomènes, pour un jour donné (0 : aujourd'hui, 1 : demain,
    * 2 : après-demain, prévu par M-Alert). Niveaux des départements fusionnés (le plus haut l'emporte).
-   * infoLines : jusqu'à 3 lignes de texte (bandeau d'infos, style BFMTV) ; comment : note sous la légende.
+   * opts.comment : note sous la légende ; le bandeau d'infos est passé au dessin (infoLines).
    */
   function vigMapAlert(vig, phenomena, day = 0, opts = {}) {
     const ids = (Array.isArray(phenomena) ? phenomena : [phenomena]).map(Number).filter((id) => id >= 1 && id <= 16);
@@ -478,16 +481,10 @@
       level: list.length ? Math.max(...list.map((c) => levels[c])) : 1,
       departments: list, depLevels: levels, depPhenomena,
       title: `Vigilance ${day === 2 ? 'M-Alert' : 'Météo-France'} — ${kind.join(', ')}`,
-      infoLines: opts.infoLines || null, comment: opts.comment || null,
+      comment: opts.comment || null,
       createdAt: periodBegin, updatedAt: periodBegin, expiresAt: periodEnd, begin: periodBegin, end: periodEnd,
     };
   }
-
-  /**
-   * Carte de vigilance de plusieurs phénomènes, pour un jour donné (0 : aujourd'hui, 1 : demain,
-   * 2 : après-demain, prévu par M-Alert). Niveaux des départements fusionnés (le plus haut l'emporte).
-   * infoLines : jusqu'à 3 lignes de texte (bandeau d'infos, style BFMTV) ; comment : note sous la légende.
-   */
   /**
    * Cadre de la carte de vigilance d'un phénomène (carte, mini-carte et aperçu du sender) : la carte
    * occupe la place à gauche du panneau de titre et de légende.
@@ -528,7 +525,7 @@
     }
     let box = [41.2, 51.2, -5.4, 9.8];
     // Alerte non côtière (toutes les alertes en mini-carte) et vigilance par phénomène : départements entiers.
-    const byDeps = !isCoastal(alert) || isVigilanceMap(alert);
+    const byDeps = !isCoastal(alert) || Boolean(alert && alert.vigOnly);
     const { deps } = geoData();
     const zoomed = Boolean(zoom) && Object.keys(levels).some((c) => c !== '988' && (byDeps ? deps[c] : (coasts[c] || []).length));
     if (zoomed) {
@@ -1236,8 +1233,9 @@
    * Carte de vigilance d'un phénomène (comme à la télévision) : tous les départements de métropole
    * colorés selon leur niveau (vert si pas de vigilance), titre « VIGILANCE », nom du phénomène et
    * légende des niveaux Jaune, Orange, Rouge, Majeure. Fixe (pas de clignotement).
+   * infoLines / infoShow : bandeau d'infos universel (trois champs fixes), affiché seulement si infoShow.
    */
-  function drawVigilanceMap(canvas, alert, { width = 1920, height = 1080, zoom = null, view = null } = {}) {
+  function drawVigilanceMap(canvas, alert, { width = 1920, height = 1080, zoom = null, view = null, infoLines = null, infoShow = true } = {}) {
     canvas.width = width; canvas.height = height;
     const ctx = canvas.getContext('2d');
     const W = width; const H = height;
@@ -1253,7 +1251,7 @@
     const phenIds = (alert.phenomena && alert.phenomena.length ? alert.phenomena : [Number(alert.phenomenon)]).map(Number).filter((id) => id >= 1 && id <= 16);
     // Les trois champs gardent une fonction fixe : nom et travail, titre rouge, description.
     // Ne pas supprimer les champs vides ici, sinon le titre prendrait la place du nom.
-    const infoLines = infoBandLines(alert.infoLines);
+    const info = infoBandLines(infoLines != null ? infoLines : alert.infoLines);
     const { deps } = geoData();
     const { box, rect, levels } = vigFrameBox(alert, { width, height, zoom, view });
     const { panelW } = rect;
@@ -1304,7 +1302,7 @@
 
     // Habillage d'infos (style BFMTV) : cartouche du nom, titre rouge, description blanche.
     // Chaque partie est facultative et l'encart Nouvelle-Calédonie remonte si l'habillage est présent.
-    const { bandH } = infoBandMetrics(H, infoLines);
+    const { bandH } = infoBandMetrics(H, infoShow ? info : []);
     // Nouvelle-Calédonie : encart en bas à gauche si un phénomène la concerne.
     const ncPh = [15, 16].some((id) => phenIds.includes(id));
     if ((Number(levels['988']) >= 2 || ncPh) && deps['988']) {
@@ -1429,13 +1427,13 @@
 
     // Habillage en bas, inspiré de BFMTV, mais sans les cartouches « URGENT » et « ALERTE INFO » :
     // 1. nom et travail sur blanc ; 2. titre sur rouge ; 3. description sur blanc.
-    drawInfoBand(ctx, W, H, infoLines);
+    if (infoShow) drawInfoBand(ctx, W, H, info);
     return canvas;
   }
 
-  function drawTsunamiMap(canvas, alert, on = true, { width = 1920, height = 1080, zoom = null, view = null } = {}) {
+  function drawTsunamiMap(canvas, alert, on = true, { width = 1920, height = 1080, zoom = null, view = null, infoLines = null, infoShow = true } = {}) {
     // Carte de vigilance d'un phénomène (Météo-France ou alerte météo M-Alert) : style journal télévisé.
-    if (isVigilanceMap(alert)) return drawVigilanceMap(canvas, alert, { width, height, zoom, view });
+    if (isVigilanceMap(alert)) return drawVigilanceMap(canvas, alert, { width, height, zoom, view, infoLines, infoShow });
     canvas.width = width; canvas.height = height;
     const ctx = canvas.getContext('2d');
     const W = width; const H = height;
@@ -1448,7 +1446,7 @@
     const { deps, coasts } = geoData();
     // Tsunami, ou vagues-submersion / forte houle (mêmes côtes, couleurs des niveaux météo).
     const surge = Boolean(alert && alert.category !== 'tsunami');
-    const byDeps = Boolean(alert) && !isCoastal(alert);
+    const byDeps = Boolean(alert) && (!isCoastal(alert) || alert.vigOnly);
     const colors = surge ? LEVEL_FILL : TSU_COLORS;
     const names = surge ? { 5: 'Majeure', 4: 'Rouge', 3: 'Orange', 2: 'Jaune' } : TSU_NAMES;
     // Métropole (et Corse) : à gauche ; encart Nouvelle-Calédonie en bas à gauche.
@@ -1570,6 +1568,8 @@
       fitText(ctx, src, legendW * 0.86, ts, 10);
       ctx.fillText(src, lx + legendW * 0.08, H * 0.08 + ts * 1.25);
     }
+    // Bandeau d'infos universel (même dessin que la carte des intensités et la carte de vigilance).
+    if (infoShow) drawInfoBand(ctx, W, H, infoLines != null ? infoLines : alert && alert.infoLines);
     return canvas;
   }
 
@@ -1971,8 +1971,9 @@
   // final : « Rapport final » affiché : terre brune (comme la NHK), sinon verte (premières informations).
   // epicenter = false : croix de l'épicentre masquée.
   // magnitude = false : magnitude masquée (case « M5.7 » à côté de l'heure).
-  // infoLines : habillage BFMTV en bas (nom et travail, titre rouge, description), trois champs fixes.
-  function drawShindoMap(canvas, a, { width = 1920, height = 1080, mini = false, view = null, final = false, epicenter = true, magnitude = true, infoLines = null } = {}) {
+  // infoLines : habillage BFMTV en bas (nom et travail, titre rouge, description), trois champs fixes ;
+  // infoShow = false : bandeau masqué (bouton afficher / masquer du sender).
+  function drawShindoMap(canvas, a, { width = 1920, height = 1080, mini = false, view = null, final = false, epicenter = true, magnitude = true, infoLines = null, infoShow = true } = {}) {
     canvas.width = width; canvas.height = height;
     const ctx = canvas.getContext('2d');
     const W = width; const H = height;
@@ -2070,7 +2071,7 @@
       ctx.textAlign = 'left';
     }
     // Habillage BFMTV en bas de la carte des intensités (même style que la carte de vigilance).
-    drawInfoBand(ctx, W, H, infoLines);
+    if (infoShow) drawInfoBand(ctx, W, H, infoLines);
     return canvas;
   }
 

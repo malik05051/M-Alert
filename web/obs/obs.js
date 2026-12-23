@@ -8,11 +8,13 @@
  *   deps=29,56            départements suivis (par défaut : tous)
  *   min=2                 niveau minimum (1 : information … 5 : majeur)
  *   hold=90               secondes d'affichage du bandeau après l'alerte (0 : tant qu'elle dure)
- *   sound=1               joue le son de l'alerte (« Contrôler l'audio via OBS » dans OBS)
+ *   sound=1               joue le son de l'alerte (« EEW léger » pendant le bandeau rouge, puis le son de l'alerte ; « Contrôler l'audio via OBS » dans OBS)
  *   tests=0               ignore les alertes de test
  *   pos=top               bandeau en haut (par défaut : en bas) ; width=66 : largeur (% de l'écran)
  *   tsunami=0             pas de carte plein écran pour les tsunamis
  *   infos=0               pas de carte « Information(s) M-Alert » (alerte annulée, notification)
+ *   infoBand=0            pas de bandeau d'infos (les trois textes) sur les cartes et mini-cartes
+ *   alertTop=0            pas de bandeau rouge « Alerte de … » en haut (toutes les alertes)
  *   reduce=Nom de scène   écran réduit comme la NHK : à l'alerte, OBS passe sur cette scène (fond bleu,
  *                         texte d'informations en haut, la scène en cours réduite) puis revient ;
  *                         la source doit avoir l'accès « avancé » à OBS (script m-alert.lua)
@@ -44,6 +46,10 @@
   const tests = q.get('tests') !== '0';
   const tsunamiMap = q.get('tsunami') !== '0';
   const infos = q.get('infos') !== '0';
+  // Bandeau d'infos des cartes : autorisé par les réglages du script OBS (case cochée par défaut).
+  const infoBandSetting = q.get('infoBand') !== '0';
+  // Bandeau rouge « Alerte de … » en haut : autorisé par les réglages du script OBS.
+  const alertTopSetting = q.get('alertTop') !== '0';
   // Calques à la main (affichés par le script OBS) : texte en haut seul, bandeau seul.
   const textLayer = q.get('layer') === 'texte';
   const bannerLayer = q.get('layer') === 'bandeau';
@@ -106,7 +112,13 @@
   // « Aucun risque de tsunami » et « Rapport final » en bas à droite.
   let shindoMode = null;
   let shindoKey = '';
-  let shindoInfo = ['', '', '']; // bandeau d'infos BFMTV sur la carte des intensités
+  let infoState = { show: false, lines: ['', '', ''] }; // bandeau d'infos universel (toutes les cartes et mini-cartes)
+  let manualInfo = null; // OBS : null (selon M-Alert-sender et le script), true affiché, false masqué
+  // Bandeau rouge « Alerte de … » en haut (toutes les alertes) : types choisis et affichage.
+  let alertTopState = { show: true, types: null }; // types null : toutes les alertes
+  let manualTop = null; // OBS : null (selon M-Alert-sender et le script), true affiché, false masqué
+  let topTimer = 0;
+  let topShownAlert = null;
   let noTsunamiOn = false; // false, true (« Aucun risque de tsunami ») ou 'sea' (variations du niveau de la mer)
   let finalOn = false;
   // Redirection (bouton de M-Alert-sender) : alerte d'urgence plein écran, son Redirection, scène M-Alert.
@@ -121,7 +133,8 @@
   // Webcam et bandeau d'évacuation, choisis et placés dans M-Alert-sender.
   let webcamState = null;
   let vig = null; // vigilance Météo-France (cartes et mini-cartes : départements du même phénomène)
-  let vigMap = null; // carte de vigilance choisie dans le sender : { phenomena, day, infoLines, comment }
+  let vigMap = null; // carte de vigilance choisie dans le sender : { phenomena, day, comment }
+  let vigStyle = 'mini'; // style d'un phénomène de vigilance seul : 'mini' (standard) ou 'vigilance' (TV)
   let evacState = null;
   /**
    * État de l'incrustation envoyé par M-Alert-sender (message « obs », et à la connexion). changed :
@@ -131,6 +144,39 @@
     if (!o || fondLayer || bannerLayer) return;
     const part = (k) => !changed || changed.includes(k);
     if (typeof o.redirect === 'boolean' && part('redirect')) setRedirect(o.redirect);
+    // Bandeau d'infos universel (texte et affiché / masqué).
+    if (o.info && part('info')) {
+      const show = Boolean(o.info.show);
+      // M-Alert-sender change « Afficher / Masquer le texte » : il reprend la main sur le choix fait dans OBS.
+      if (show !== infoState.show) manualInfo = null;
+      infoState = {
+        show,
+        lines: [0, 1, 2].map((i) => String((Array.isArray(o.info.lines) && o.info.lines[i]) || '').trim()),
+      };
+    } else if (!o.info && (!changed || part('shindo') || part('coast'))) {
+      // Ancien état (avant le bandeau universel) : reprendre les trois textes au premier chargement.
+      const old = Array.isArray(o.shindo && o.shindo.infoLines) ? o.shindo.infoLines : (o.coast && o.coast.vig && o.coast.vig.infoLines);
+      if (Array.isArray(old)) {
+        const show = old.some((s) => String(s || '').trim());
+        if (show !== infoState.show) manualInfo = null;
+        infoState = { show, lines: [0, 1, 2].map((i) => String(old[i] || '').trim()) };
+      }
+    }
+    // Bandeau rouge « Alerte de … » en haut : affichage et types choisis dans M-Alert-sender.
+    if (o.alertTop && part('alertTop')) {
+      const prevShow = alertTopState.show;
+      alertTopState = {
+        show: 'show' in o.alertTop ? Boolean(o.alertTop.show) : alertTopState.show,
+        types: Array.isArray(o.alertTop.types) ? o.alertTop.types.map(String) : alertTopState.types,
+      };
+      // M-Alert-sender change « Afficher / Masquer » : il reprend la main sur le choix fait dans OBS.
+      if (alertTopState.show !== prevShow) {
+        manualTop = null;
+        if (alertTopState.show) showAlertTop(manualAlert());
+        else hideAlertTop();
+      }
+      if (!alertTopOn() || (topShownAlert && !alertTopTypes(topShownAlert))) hideAlertTop();
+    }
     // Tsunami / vagues-submersion et missile : automatique (null) ou à la main (true / false).
     const tri = (v) => (v === true || v === false ? v : null);
     if (o.coast && part('coast')) {
@@ -141,10 +187,11 @@
       const v = o.coast.view;
       miniView = v && Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.span > 0 ? { lat: v.lat, lon: v.lon, span: v.span } : null;
       coastPinned = typeof o.coast.alert === 'string' && o.coast.alert ? o.coast.alert : null;
+      vigStyle = o.coast.vigStyle === 'vigilance' ? 'vigilance' : 'mini';
       const vm = o.coast.vig;
       vigMap = vm && Array.isArray(vm.phenomena) && vm.phenomena.length
         ? { phenomena: vm.phenomena.map(Number).filter((id) => id >= 1 && id <= 16), day: [0, 1, 2].includes(Number(vm.day)) ? Number(vm.day) : 0,
-          infoLines: Array.isArray(vm.infoLines) ? vm.infoLines.map((s) => String(s || '')).slice(0, 3) : [], comment: typeof vm.comment === 'string' ? vm.comment : '' }
+          comment: typeof vm.comment === 'string' ? vm.comment : '' }
         : null;
       boardCycle = [0, 5, 8, 12].includes(Number(o.coast.cycle)) ? Number(o.coast.cycle) : 8;
       boardPageWanted = Math.max(0, Number(o.coast.page) || 0);
@@ -159,7 +206,6 @@
       shindoMode = o.shindo.mode === 'reduced' ? 'full' : ['full', 'mini'].includes(o.shindo.mode) ? o.shindo.mode : null;
       shindoQuake = o.shindo.quake && o.shindo.quake.epicenter ? { category: 'seisme', ...o.shindo.quake } : null;
       shindoView = o.shindo.view || null;
-      shindoInfo = [0, 1, 2].map((i) => String((Array.isArray(o.shindo.infoLines) && o.shindo.infoLines[i]) || '').trim());
     }
     if ((typeof o.notsunami === 'boolean' || o.notsunami === 'sea') && part('notsunami')) noTsunamiOn = o.notsunami;
     if (typeof o.final === 'boolean' && part('final')) finalOn = o.final;
@@ -373,6 +419,26 @@
   }
 
   const status = (t) => { $('status').textContent = t; };
+
+  // Bandeau rouge « Alerte de … » en haut : texte selon le type, 3 secondes, types choisis dans le sender.
+  const alertTopOn = () => alertTopSetting && (manualTop === null ? alertTopState.show : manualTop);
+  const alertTopTypes = (a) => !Array.isArray(alertTopState.types) || alertTopState.types.includes(M.alertKindKey(a));
+  const alertTopAllowed = (a) => Boolean(a) && alertTopOn() && alertTopTypes(a);
+  function hideAlertTop() {
+    clearTimeout(topTimer);
+    topTimer = 0;
+    topShownAlert = null;
+    document.body.classList.remove('show-alert-top');
+  }
+  function showAlertTop(a) {
+    if (!alertTopAllowed(a)) return false;
+    $('alertTop').textContent = M.alertTopText(a);
+    document.body.classList.add('show-alert-top');
+    topShownAlert = a;
+    clearTimeout(topTimer);
+    topTimer = setTimeout(() => { topTimer = 0; topShownAlert = null; document.body.classList.remove('show-alert-top'); }, 3000);
+    return true;
+  }
 
   function wanted(a) {
     if (!M.isActive(a) || a.pending || a.silent) return false;
@@ -933,8 +999,8 @@
     const on = Date.now() % 1050 < 550;
     if (!force && on === mapsOn) return;
     mapsOn = on;
-    if (mapReq) B.drawTsunamiMap($('tsunami'), mapReq.alert, on, { zoom: mapReq.zoom, view: mapReq.view });
-    if (miniReq) B.drawTsunamiMap($('miniMap'), miniReq.alert, on, { width: 960, height: 540, zoom: miniReq.zoom, view: miniReq.view });
+    if (mapReq) B.drawTsunamiMap($('tsunami'), mapReq.alert, on, { zoom: mapReq.zoom, view: mapReq.view, infoLines: mapReq.infoLines, infoShow: mapReq.infoShow });
+    if (miniReq) B.drawTsunamiMap($('miniMap'), miniReq.alert, on, { width: 960, height: 540, zoom: miniReq.zoom, view: miniReq.view, infoLines: miniReq.infoLines, infoShow: miniReq.infoShow });
   }
 
   function blinkMissileMap() {
@@ -949,6 +1015,8 @@
 
   function render() {
     const a = current();
+    // Bandeau d'infos : réglage du script OBS, puis choix à la main, puis état de M-Alert-sender.
+    const infoShow = infoBandSetting && (manualInfo === null ? infoState.show : manualInfo);
     if (textLayer) {
       if (a && a.id !== shownId) { shownId = a.id; shownAt = Date.now(); }
       if (a) markFirst(a.id);
@@ -983,13 +1051,13 @@
     // Alerte choisie dans M-Alert-sender, quelle qu'elle soit (toutes les alertes en carte et mini-carte).
     // « vig:<phénomène> » : vigilance Météo-France d'un phénomène (même si tous les départements sont verts),
     // choisie dans le sender ; la vue déplacée ou zoomée dans le sender s'applique aussi à la carte pleine.
-    const vigPinned = coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4)) : null;
-    const vigMapPinned = vigMap && B.vigMapAlert ? B.vigMapAlert(vig, vigMap.phenomena, vigMap.day, { infoLines: vigMap.infoLines, comment: vigMap.comment }) : null;
+    const vigPinned = coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4), { style: vigStyle }) : null;
+    const vigMapPinned = vigMap && B.vigMapAlert ? B.vigMapAlert(vig, vigMap.phenomena, vigMap.day, { comment: vigMap.comment }) : null;
     const pinnedAny = vigMapPinned || (coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null);
     // Alerte de la carte annulée (fausse alerte) : la carte reste le temps de l'annonce, avec le cadre bleu.
     const voidCoast = cancelOn() && isMap(cancelled.alert) && cancelled.alert.id === coastId && manualMap !== false ? cancelled.alert : null;
     const tsu = manualMap === false ? null : (manualMap === true ? pinnedAny || coastList[0] || lastCoast
-      : (pinnedAny && isVigMap(pinnedAny) ? pinnedAny : null) || (tsunamiMap ? coastList[0] || null : null)) || voidCoast;
+      : (pinnedAny && (isVigMap(pinnedAny) || pinnedAny.vigOnly) ? pinnedAny : null) || (tsunamiMap ? coastList[0] || null : null)) || voidCoast;
     if (a && a.id !== shownId) { shownId = a.id; shownAt = Date.now(); }
     if (a) markFirst(a.id);
     if (tsu && tsu.id !== coastId) { coastId = tsu.id; coastStart = Date.now(); coastShownAt = Date.now(); }
@@ -1016,9 +1084,9 @@
     if (tsu) {
       const boardSec = manualBoard === false ? 0 : Math.min(60, Math.max(8, boardPages(tsu).length * (boardCycle || 15)));
       const t = Date.now() - coastStart;
-      // Carte de vigilance choisie dans M-Alert-sender (phénomène Météo-France ou alerte météo M-Alert) :
-      // carte plein écran tant qu'elle est choisie.
-      if (tsu.vigOnly || (pinnedAny && pinnedAny.id === tsu.id && isVigMap(tsu))) phase = 1;
+      // Carte de vigilance (phénomène Météo-France ou alerte météo M-Alert) : carte plein écran
+      // tant qu'elle est choisie. Un phénomène au style mini-carte standard suit le déroulement normal.
+      if (isVigMap(tsu)) phase = 1;
       else if (manualMap === true || t < mapSeconds * 1000) phase = 1;
       else if (manualBoard !== false && boardPages(tsu).length && t < (mapSeconds + boardSec) * 1000) phase = 3;
       else if (hold === 0 || Date.now() - coastShownAt < hold * 1000 || stays(tsu)) phase = 2;
@@ -1050,7 +1118,8 @@
     document.body.classList.toggle('show-tsunami', mapOn);
     // Alerte météo complétée par la vigilance Météo-France du même phénomène (tous les départements concernés).
     // Carte de vigilance d'un phénomène : la vue réglée dans le sender (glisser, zoomer) s'applique en plein écran.
-    mapReq = mapOn ? { alert: B.withVigilance(tsu, vig), zoom: isVigMap(tsu) ? miniZoom : null, view: isVigMap(tsu) ? miniView : null } : null;
+    mapReq = mapOn ? { alert: B.withVigilance(tsu, vig), zoom: isVigMap(tsu) || tsu.vigOnly ? miniZoom : null, view: isVigMap(tsu) || tsu.vigOnly ? miniView : null,
+      infoLines: infoState.lines, infoShow } : null;
     document.body.classList.toggle('show-board', boardOn);
     if (boardOn) renderBoard(boardAlert);
     // Mini-carte et tableau : après la carte plein écran, ou à la main.
@@ -1062,7 +1131,8 @@
     const tableOn = !mapOn && !boardOn && (manualTable === true ? Boolean(tableAlert) : manualTable === false ? false : phase === 2 && Boolean(tableAlert));
     document.body.classList.toggle('show-mini', miniOn);
     document.body.classList.toggle('show-table', tableOn);
-    miniReq = miniOn ? { alert: B.withVigilance(miniAlert, vig), zoom: miniZoom, view: miniView } : null;
+    miniReq = miniOn ? { alert: B.withVigilance(miniAlert, vig), zoom: miniZoom, view: miniView,
+      infoLines: infoState.lines, infoShow } : null;
     drawMaps(true);
     if (tableOn) renderCoastTable(tableAlert);
     // Panneau « Alerte sismique précoce » à gauche : séisme en cours, écran réduit (ou tableau), ou à la main.
@@ -1090,9 +1160,9 @@
     if (smode) {
       // Terre verte, puis brune une fois le « Rapport final » affiché (comme la NHK).
       // Redessinée à chaque changement : révision, magnitude, profondeur, épicentre, intensités.
-      const sk = `${mapQuake.id}:${mapQuake.revision || 0}:${mapQuake.updatedAt || ''}:${mapQuake.magnitude}:${mapQuake.depth}:${mapQuake.shindo}:${JSON.stringify(mapQuake.epicenter || null)}:${JSON.stringify(mapQuake.intensities || {})}:${smode === 'mini'}:${JSON.stringify(shindoView)}:${finalOn}:${epicenterOn}:${magnitudeOn}:${JSON.stringify(shindoInfo)}`;
+      const sk = `${mapQuake.id}:${mapQuake.revision || 0}:${mapQuake.updatedAt || ''}:${mapQuake.magnitude}:${mapQuake.depth}:${mapQuake.shindo}:${JSON.stringify(mapQuake.epicenter || null)}:${JSON.stringify(mapQuake.intensities || {})}:${smode === 'mini'}:${JSON.stringify(shindoView)}:${finalOn}:${epicenterOn}:${magnitudeOn}:${JSON.stringify(infoState.lines)}:${infoShow}`;
       if (sk !== shindoKey) {
-        B.drawShindoMap($('shindoMap'), mapQuake, smode === 'mini' ? { width: 1020, height: 750, mini: true, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn, infoLines: shindoInfo } : { width: 1920, height: 1080, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn, infoLines: shindoInfo });
+        B.drawShindoMap($('shindoMap'), mapQuake, smode === 'mini' ? { width: 1020, height: 750, mini: true, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn, infoLines: infoState.lines, infoShow } : { width: 1920, height: 1080, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn, infoLines: infoState.lines, infoShow });
         shindoKey = sk;
       }
     }
@@ -1138,12 +1208,8 @@
     if (a.signalVideo && M.isActive(a) && !a.pending && !a.silent) signalVideo(a);
     if (!wanted(a)) return;
     if (a.id !== forcedId) forcedId = null; // nouvelle alerte : elle passe devant celle montrée à la main
-    // Séisme : « Alerte de tremblement de terre » en haut pendant 3 secondes.
-    if (a.category === 'seisme' && !fondLayer && !bannerLayer) {
-      document.body.classList.add('show-quake-top');
-      clearTimeout(arrived.quakeTimer);
-      arrived.quakeTimer = setTimeout(() => document.body.classList.remove('show-quake-top'), 3000);
-    }
+    // Bandeau rouge « Alerte de … » en haut pendant 3 secondes (types choisis dans M-Alert-sender).
+    const topShown = !fondLayer && !bannerLayer && showAlertTop(a);
     manualBanner = null;
     manualMap = null;
     // Mini-carte affichée à la main : gardée (masquée seulement le temps du bandeau d'alerte).
@@ -1161,9 +1227,9 @@
     if (sound && !fondLayer && !bannerLayer && window.MAlertSound && !a.signalVideo) {
       const S = window.MAlertSound;
       clearTimeout(arrived.soundTimer);
-      if (a.category === 'seisme') {
-        // Séisme : « EEW (léger) » pendant le mini bandeau « Alerte de tremblement de terre » (3 s),
-        // puis le son de l'alerte.
+      // Bandeau rouge « Alerte de … » (ou séisme) : « EEW (léger) » pendant les 3 s du bandeau,
+      // puis le son de l'alerte (EEW, tsunami, rouge, majeur… selon le type et le niveau).
+      if (topShown || a.category === 'seisme') {
         S.play(a, { volume: 1, loop: false, file: 'seisme-leger' }).catch(() => {});
         if (S.soundFile(a) !== 'seisme-leger') arrived.soundTimer = setTimeout(() => S.play(a, { volume: 1, loop: false }).catch(() => {}), 3200);
       } else S.play(a, { volume: 1, loop: false }).catch(() => {});
@@ -1349,6 +1415,22 @@
       if (!webcamState || !webcamState.id) { status('Aucune webcam choisie (M-Alert-sender : 📷 Webcams → 🎥 Dans OBS)'); return; }
       webcamState = { ...webcamState, show: !document.body.classList.contains('show-webcam') };
       renderWebcam();
+    }
+    else if (d.cmd === 'infoband') {
+      // Bandeau d'infos universel : affiché ou masqué à la main (case des réglages du script OBS maîtresse).
+      if (!infoBandSetting) { status("Bandeau d'infos désactivé dans les réglages du script OBS"); return; }
+      manualInfo = !(manualInfo === null ? infoState.show : manualInfo);
+    }
+    else if (d.cmd === 'alerttop') {
+      // Bandeau rouge « Alerte de … » en haut : affiché ou masqué à la main (case du script OBS maîtresse).
+      if (!alertTopSetting) { status("Bandeau d'alerte en haut désactivé dans les réglages du script OBS"); return; }
+      if (document.body.classList.contains('show-alert-top')) {
+        manualTop = false;
+        hideAlertTop();
+      } else {
+        manualTop = true;
+        showAlertTop(manualAlert());
+      }
     }
     else return;
     render();

@@ -14,7 +14,8 @@ OBS. La source affiche :
 bandeau en bas ; puis OBS revient à la scène d'avant. Aussi à la main : bouton « Écran réduit :
 activer / désactiver » ou raccourci clavier (Paramètres > Raccourcis clavier > « M-Alert : écran réduit »).
 À la main aussi : texte en haut seul (source « M-Alert (texte) », cachée au départ, sans réduire
-l'image) et bandeau de l'alerte en cours (affiché ou masqué), par bouton ou raccourci clavier.
+l'image), bandeau de l'alerte en cours, bandeau rouge « Alerte de … » en haut et bandeau d'infos des
+cartes (affichés ou masqués), par bouton ou raccourci clavier.
 Plugin activé / désactivé : case « Plugin M-Alert activé » en tête des réglages (ou raccourci
 « M-Alert : plugin activé / désactivé ») ; désactivé, les sources M-Alert sont éteintes (plus
 d'alerte, de son ni d'écran réduit), gardées avec leurs réglages pour la réactivation.
@@ -24,7 +25,7 @@ obs = obslua
 
 local SOURCE_NAME = "M-Alert"
 -- Version de la page (adresse changée à chaque version : OBS ne garde pas l'ancienne en cache).
-local PAGE_VERSION = "3.4.0-redirection"
+local PAGE_VERSION = "3.4.0-alerttop"
 local DEFAULT_BASE = "https://malik05051.github.io/M-Alert/obs/"
 -- Écran réduit (comme la NHK) : scène où OBS passe pendant une alerte, et sa source de fond.
 local ALERT_SCENE = "M-Alert (alerte)"
@@ -78,6 +79,8 @@ local function overlay_url(st, demo)
   if not obs.obs_data_get_bool(st, "tests") then add("tests", "0") end
   if not obs.obs_data_get_bool(st, "tsunami") then add("tsunami", "0") end
   if not obs.obs_data_get_bool(st, "infos") then add("infos", "0") end
+  if not obs.obs_data_get_bool(st, "info_band") then add("infoBand", "0") end
+  if not obs.obs_data_get_bool(st, "alert_top") then add("alertTop", "0") end
   if obs.obs_data_get_bool(st, "top") then add("pos", "top") end
   local width = obs.obs_data_get_int(st, "width")
   if width < 30 or width > 100 then width = 66 end
@@ -437,6 +440,8 @@ local OVERLAY_TOGGLES = {
   { cmd = "redirect", label = "Redirection (son Redirection, alerte d'urgence, scène M-Alert) : activer / désactiver" },
   { cmd = "evac", label = "Bandeau de consigne (« Tsunami : évacuez ! ») : afficher / masquer" },
   { cmd = "webcam", label = "Webcam (choisie dans M-Alert-sender) : afficher / masquer" },
+  { cmd = "infoband", label = "Bandeau d'infos sur les cartes : afficher / masquer" },
+  { cmd = "alerttop", label = "Bandeau « Alerte de … » en haut : afficher / masquer" },
 }
 local toggle_hotkeys = {}
 local map_hotkey = nil
@@ -552,6 +557,10 @@ function script_properties()
       "Seul le bandeau du bas part après sa durée ; le panneau de gauche, le texte du haut et le tableau restent")
     obs.obs_properties_add_bool(g, "tsunami", "Carte plein écran (tsunami, vagues-submersion)")
     obs.obs_properties_add_bool(g, "infos", "Cadre « Information(s) M-Alert » (annulation, notifications)")
+    tip(obs.obs_properties_add_bool(g, "info_band", "Bandeau d'infos sur les cartes (textes)"),
+      "Affiche les trois textes du bandeau d'infos sur toutes les cartes et mini-cartes (intensités, vigilance, tsunami…) ; décoché : toujours masqués, même s'ils sont activés dans M-Alert-sender")
+    tip(obs.obs_properties_add_bool(g, "alert_top", "Bandeau « Alerte de … » en haut (3 s)"),
+      "Affiche le bandeau rouge « Alerte de tremblement de terre », « Alerte d'inondation », « Alerte de tornade »… en haut à l'arrivée d'une alerte ; décoché : jamais affiché, même s'il est activé dans M-Alert-sender")
     obs.obs_properties_add_bool(g, "sound", "Son des alertes (dans OBS)")
     obs.obs_properties_add_bool(g, "top", "Bandeau en haut de l'écran (sans l'écran réduit)")
   end)
@@ -689,6 +698,8 @@ function script_defaults(st)
   obs.obs_data_set_default_bool(st, "stay", true)
   obs.obs_data_set_default_int(st, "card_seconds", 20)
   obs.obs_data_set_default_bool(st, "infos", true)
+  obs.obs_data_set_default_bool(st, "info_band", true)
+  obs.obs_data_set_default_bool(st, "alert_top", true)
   obs.obs_data_set_default_bool(st, "sound", true)
   obs.obs_data_set_default_bool(st, "tests", true)
 end
