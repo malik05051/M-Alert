@@ -13,7 +13,7 @@
  *   pos=top               bandeau en haut (par défaut : en bas) ; width=66 : largeur (% de l'écran)
  *   tsunami=0             pas de carte plein écran pour les tsunamis
  *   infos=0               pas de carte « Information(s) M-Alert » (alerte annulée, notification)
- *   infoBand=0            pas de bandeau d'infos (les trois textes) sur les cartes et mini-cartes
+ *   infoBand=0            pas de bandeau d'infos (les quatre textes) sur les cartes et mini-cartes
  *   alertTop=0            pas de bandeau rouge « Alerte de … » en haut (toutes les alertes)
  *   reduce=Nom de scène   écran réduit comme la NHK : à l'alerte, OBS passe sur cette scène (fond bleu,
  *                         texte d'informations en haut, la scène en cours réduite) puis revient ;
@@ -112,13 +112,16 @@
   // « Aucun risque de tsunami » et « Rapport final » en bas à droite.
   let shindoMode = null;
   let shindoKey = '';
-  let infoState = { show: false, lines: ['', '', ''] }; // bandeau d'infos universel (toutes les cartes et mini-cartes)
+  let infoState = { show: false, lines: ['', '', '', ''] }; // bandeau d'infos universel (toutes les cartes et mini-cartes)
   let manualInfo = null; // OBS : null (selon M-Alert-sender et le script), true affiché, false masqué
   // Bandeau rouge « Alerte de … » en haut (toutes les alertes) : types choisis et affichage.
   let alertTopState = { show: true, types: null }; // types null : toutes les alertes
   let manualTop = null; // OBS : null (selon M-Alert-sender et le script), true affiché, false masqué
   let topTimer = 0;
   let topShownAlert = null;
+  // Texte en haut (bande bleue) choisi dans M-Alert-sender : texte libre et affichage manuel
+  // (null : comme le script OBS et les alertes, true : affiché, false : masqué).
+  let topTextState = { text: '', show: null };
   let noTsunamiOn = false; // false, true (« Aucun risque de tsunami ») ou 'sea' (variations du niveau de la mer)
   let finalOn = false;
   // Redirection (bouton de M-Alert-sender) : alerte d'urgence plein écran, son Redirection, scène M-Alert.
@@ -140,26 +143,41 @@
    * État de l'incrustation envoyé par M-Alert-sender (message « obs », et à la connexion). changed :
    * parties modifiées (seules appliquées ; à la connexion, tout).
    */
+  /** Quatre textes du bandeau d'infos : nom, travail, titre, description (ancien format à trois champs repris). */
+  function infoLines4(src) {
+    const l = Array.isArray(src) ? src : [];
+    if (l.length === 3 && !l[3]) return [String(l[0] || '').trim(), '', String(l[1] || '').trim(), String(l[2] || '').trim()];
+    return [0, 1, 2, 3].map((i) => String(l[i] || '').trim());
+  }
   function applyObs(o, changed = null) {
-    if (!o || fondLayer || bannerLayer) return;
+    if (!o) return;
     const part = (k) => !changed || changed.includes(k);
+    // Texte en haut : texte écrit dans M-Alert-sender et affichage (le texte en haut et le fond de
+    // l'écran réduit le lisent ; les boutons du script OBS restent utilisables).
+    if (o.topText && part('topText')) {
+      const prevShow = topTextState.show;
+      const text = typeof o.topText.text === 'string' ? o.topText.text.replace(/\s+/g, ' ').trim() : topTextState.text;
+      const show = o.topText.show === true || o.topText.show === false ? o.topText.show : null;
+      topTextState = { text, show };
+      // M-Alert-sender change « Afficher / Masquer le texte en haut » : même réglage à la main que
+      // le bouton « Texte en haut » du script OBS (null : automatique, comme les alertes).
+      if (show !== prevShow) manualText = show;
+    }
+    if (fondLayer || bannerLayer) return;
     if (typeof o.redirect === 'boolean' && part('redirect')) setRedirect(o.redirect);
     // Bandeau d'infos universel (texte et affiché / masqué).
     if (o.info && part('info')) {
       const show = Boolean(o.info.show);
       // M-Alert-sender change « Afficher / Masquer le texte » : il reprend la main sur le choix fait dans OBS.
       if (show !== infoState.show) manualInfo = null;
-      infoState = {
-        show,
-        lines: [0, 1, 2].map((i) => String((Array.isArray(o.info.lines) && o.info.lines[i]) || '').trim()),
-      };
+      infoState = { show, lines: infoLines4(o.info.lines) };
     } else if (!o.info && (!changed || part('shindo') || part('coast'))) {
-      // Ancien état (avant le bandeau universel) : reprendre les trois textes au premier chargement.
+      // Ancien état (avant le bandeau universel) : reprendre les textes au premier chargement.
       const old = Array.isArray(o.shindo && o.shindo.infoLines) ? o.shindo.infoLines : (o.coast && o.coast.vig && o.coast.vig.infoLines);
       if (Array.isArray(old)) {
         const show = old.some((s) => String(s || '').trim());
         if (show !== infoState.show) manualInfo = null;
-        infoState = { show, lines: [0, 1, 2].map((i) => String(old[i] || '').trim()) };
+        infoState = { show, lines: infoLines4(old) };
       }
     }
     // Bandeau rouge « Alerte de … » en haut : affichage et types choisis dans M-Alert-sender.
@@ -615,6 +633,16 @@
     }
     return out;
   }
+  // Texte libre écrit dans M-Alert-sender : pages de deux lignes, sans rien couper.
+  function customPages() {
+    const out = [];
+    for (let i = 0, lines = wrap(words(topTextState.text), ' '); i < lines.length; i += 2) {
+      const chunk = lines.slice(i, i + 2);
+      const chars = chunk.join(' ').length;
+      out.push({ lines: chunk, ms: Math.min(10000, Math.max(5000, 2500 + chars * 45)) });
+    }
+    return out.length ? out : [{ lines: ['Informations M-Alert'], ms: INTRO_MS, intro: true }];
+  }
   function showLines(lines, intro) {
     const el = $('fondText');
     const html = lines.filter(Boolean).map((l) => `<div>${M.escapeHtml(l)}</div>`).join('');
@@ -643,25 +671,31 @@
   }
   function renderFond(a) {
     if (cancelOn()) { showLines(cancelLines(cancelled.alert), false); return; }
-    const key = a ? `${a.id}:${a.revision || 0}:${a.updatedAt || ''}` : '-';
+    // Texte écrit dans M-Alert-sender et affiché à la main : remplace les pages d'informations.
+    const custom = Boolean(topTextState.text && manualText === true);
+    const key = custom ? `top:${topTextState.text}` : a ? `${a.id}:${a.revision || 0}:${a.updatedAt || ''}` : '-';
     if (key !== pagesKey) {
       pagesKey = key;
       // Page « Informations M-Alert » mesurée à sa taille, les autres à la taille normale.
       $('fondText').classList.remove('intro');
-      pages = buildPages(a);
-      // Séisme mis à jour (magnitude, intensités) : « La magnitude a changé… » à la place de
-      // « Informations M-Alert », une seule fois, puis les informations.
-      const sig = a ? quakeSig(a) : null;
-      if (a && fondPrev && fondPrev.id === a.id && sig) {
-        const mag = sig.mag !== fondPrev.mag;
-        const ints = sig.ints !== fondPrev.ints;
-        if (mag || ints) {
-          const m = typeof a.magnitude === 'number' ? ` (${a.magnitude.toLocaleString('fr-FR', { maximumFractionDigits: 1 })})` : '';
-          const text = mag && ints ? `La magnitude${m} et les intensités ont changé` : mag ? `La magnitude a changé${m}` : 'Les intensités ont changé';
-          pages[0] = { lines: [text], ms: 5000, intro: true, once: true };
+      if (custom) {
+        pages = customPages();
+      } else {
+        pages = buildPages(a);
+        // Séisme mis à jour (magnitude, intensités) : « La magnitude a changé… » à la place de
+        // « Informations M-Alert », une seule fois, puis les informations.
+        const sig = a ? quakeSig(a) : null;
+        if (a && fondPrev && fondPrev.id === a.id && sig) {
+          const mag = sig.mag !== fondPrev.mag;
+          const ints = sig.ints !== fondPrev.ints;
+          if (mag || ints) {
+            const m = typeof a.magnitude === 'number' ? ` (${a.magnitude.toLocaleString('fr-FR', { maximumFractionDigits: 1 })})` : '';
+            const text = mag && ints ? `La magnitude${m} et les intensités ont changé` : mag ? `La magnitude a changé${m}` : 'Les intensités ont changé';
+            pages[0] = { lines: [text], ms: 5000, intro: true, once: true };
+          }
         }
+        fondPrev = a ? { id: a.id, ...(sig || {}) } : null;
       }
-      fondPrev = a ? { id: a.id, ...(sig || {}) } : null;
       restartPages();
     } else if (Date.now() >= pageUntil && pages.length > 1) {
       if (pages[pageIdx] && pages[pageIdx].once) pages[pageIdx] = { lines: ['Informations M-Alert'], ms: INTRO_MS, intro: true };
@@ -1023,7 +1057,9 @@
       // Comme l'écran réduit : après reduceAfter secondes, le temps du bandeau (ou tant qu'un séisme
       // ou un tsunami est en cours), et le temps d'annoncer une annulation.
       const autoOn = textAuto && a && (hold === 0 || Date.now() - shownAt < hold * 1000 || stays(a)) && Date.now() - firstAt >= reduceAfter * 1000;
-      const on = manualText === true ? Boolean(manualAlert()) || cancelOn() : manualText === false ? false : Boolean(autoOn) || (cancelOn() && textShown);
+      const on = manualText === true
+        ? Boolean(topTextState.text) || Boolean(manualAlert()) || cancelOn()
+        : manualText === false ? false : Boolean(autoOn) || (cancelOn() && textShown);
       textShown = on;
       document.body.classList.toggle('text-off', !on);
       if (on) renderFond(manualText === true && !a ? manualAlert() : a);

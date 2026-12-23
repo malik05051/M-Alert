@@ -14,8 +14,9 @@ OBS. La source affiche :
 bandeau en bas ; puis OBS revient à la scène d'avant. Aussi à la main : bouton « Écran réduit :
 activer / désactiver » ou raccourci clavier (Paramètres > Raccourcis clavier > « M-Alert : écran réduit »).
 À la main aussi : texte en haut seul (source « M-Alert (texte) », cachée au départ, sans réduire
-l'image), bandeau de l'alerte en cours, bandeau rouge « Alerte de … » en haut et bandeau d'infos des
-cartes (affichés ou masqués), par bouton ou raccourci clavier.
+l'image) avec un texte libre écrit dans M-Alert-sender, bandeau de l'alerte en cours, bandeau rouge
+« Alerte de … » en haut et bandeau d'infos des cartes (affichés ou masqués), par bouton ou raccourci
+clavier.
 Plugin activé / désactivé : case « Plugin M-Alert activé » en tête des réglages (ou raccourci
 « M-Alert : plugin activé / désactivé ») ; désactivé, les sources M-Alert sont éteintes (plus
 d'alerte, de son ni d'écran réduit), gardées avec leurs réglages pour la réactivation.
@@ -25,7 +26,7 @@ obs = obslua
 
 local SOURCE_NAME = "M-Alert"
 -- Version de la page (adresse changée à chaque version : OBS ne garde pas l'ancienne en cache).
-local PAGE_VERSION = "3.4.0-alerttop"
+local PAGE_VERSION = "3.4.0-textehaut2"
 local DEFAULT_BASE = "https://malik05051.github.io/M-Alert/obs/"
 -- Écran réduit (comme la NHK) : scène où OBS passe pendant une alerte, et sa source de fond.
 local ALERT_SCENE = "M-Alert (alerte)"
@@ -441,7 +442,7 @@ local OVERLAY_TOGGLES = {
   { cmd = "evac", label = "Bandeau de consigne (« Tsunami : évacuez ! ») : afficher / masquer" },
   { cmd = "webcam", label = "Webcam (choisie dans M-Alert-sender) : afficher / masquer" },
   { cmd = "infoband", label = "Bandeau d'infos sur les cartes : afficher / masquer" },
-  { cmd = "alerttop", label = "Bandeau « Alerte de … » en haut : afficher / masquer" },
+  { cmd = "alerttop", label = "Bandeau d'alerte en haut : afficher / masquer" },
 }
 local toggle_hotkeys = {}
 local map_hotkey = nil
@@ -558,8 +559,8 @@ function script_properties()
     obs.obs_properties_add_bool(g, "tsunami", "Carte plein écran (tsunami, vagues-submersion)")
     obs.obs_properties_add_bool(g, "infos", "Cadre « Information(s) M-Alert » (annulation, notifications)")
     tip(obs.obs_properties_add_bool(g, "info_band", "Bandeau d'infos sur les cartes (textes)"),
-      "Affiche les trois textes du bandeau d'infos sur toutes les cartes et mini-cartes (intensités, vigilance, tsunami…) ; décoché : toujours masqués, même s'ils sont activés dans M-Alert-sender")
-    tip(obs.obs_properties_add_bool(g, "alert_top", "Bandeau « Alerte de … » en haut (3 s)"),
+      "Affiche les quatre textes du bandeau d'infos (nom, travail, titre, description) sur toutes les cartes et mini-cartes (intensités, vigilance, tsunami…) ; décoché : toujours masqués, même s'ils sont activés dans M-Alert-sender")
+    tip(obs.obs_properties_add_bool(g, "alert_top", "Bandeau d'alerte en haut (3 s)"),
       "Affiche le bandeau rouge « Alerte de tremblement de terre », « Alerte d'inondation », « Alerte de tornade »… en haut à l'arrivée d'une alerte ; décoché : jamais affiché, même s'il est activé dans M-Alert-sender")
     obs.obs_properties_add_bool(g, "sound", "Son des alertes (dans OBS)")
     obs.obs_properties_add_bool(g, "top", "Bandeau en haut de l'écran (sans l'écran réduit)")

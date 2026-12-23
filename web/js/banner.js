@@ -1159,22 +1159,25 @@
   function setRivers(data) { riverSections = data && Array.isArray(data.sections) ? data.sections : null; }
   const isFloodMap = (a) => Boolean(a) && (a.category || 'meteo') === 'meteo' && [2, 4, 12].includes(Number(a.phenomenon));
 
-  /** Trois champs fixes du bandeau BFMTV : [nom et travail, titre rouge, description]. */
+  /** Quatre champs fixes du bandeau BFMTV : [nom, travail, titre rouge, description]. */
   function infoBandLines(infoLines) {
-    return [0, 1, 2].map((i) => String((infoLines || [])[i] || '').trim());
+    const src = Array.isArray(infoLines) ? infoLines : [];
+    // Ancien format (trois champs : nom et travail, titre, description) : travail vide.
+    if (src.length === 3 && !src[3]) return [String(src[0] || '').trim(), '', String(src[1] || '').trim(), String(src[2] || '').trim()];
+    return [0, 1, 2, 3].map((i) => String(src[i] || '').trim());
   }
   function infoBandMetrics(H, infoLines) {
     const info = infoBandLines(infoLines);
-    const creditH = info[0] ? Math.round(H * 0.043) : 0;
-    const headlineH = info[1] ? Math.round(H * 0.073) : 0;
-    const descriptionH = info[2] ? Math.round(H * 0.084) : 0;
+    const creditH = (info[0] || info[1]) ? Math.round(H * 0.043) : 0;
+    const headlineH = info[2] ? Math.round(H * 0.073) : 0;
+    const descriptionH = info[3] ? Math.round(H * 0.084) : 0;
     const bandH = creditH + headlineH + descriptionH;
     return { info, creditH, headlineH, descriptionH, bandH, bandY: H - bandH };
   }
   /**
    * Habillage en bas, inspiré de BFMTV, mais sans les cartouches « URGENT » et « ALERTE INFO » :
    * 1. nom et travail sur blanc ; 2. titre sur rouge ; 3. description sur blanc.
-   * Chaque partie est facultative (case vide : hauteur nulle) ; les trois fonctions restent fixes.
+   * Chaque partie est facultative (case vide : hauteur nulle) ; les quatre fonctions restent fixes.
    */
   function drawInfoBand(ctx, W, H, infoLines) {
     const { info, creditH, headlineH, descriptionH, bandH, bandY } = infoBandMetrics(H, infoLines);
@@ -1183,30 +1186,38 @@
     let y = bandY;
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     if (creditH) {
-      // « Nom — travail » : nom noir gras, travail bleu. Sans séparateur, tout reste noir.
-      const parts = info[0].split(/\s+[—–|]\s+/, 2);
-      const name = parts[0];
-      const job = parts[1] || '';
+      // Nom noir gras, travail bleu juste après, sur fond blanc.
+      const name = info[0];
+      const job = info[1];
       let fs = Math.round(H * 0.027);
+      let gap = 0;
       for (; fs >= 11; fs -= 1) {
-        ctx.font = `800 ${fs}px ${FONT}`; const nw = ctx.measureText(name).width;
-        ctx.font = `700 ${fs}px ${FONT}`; const jw = job ? ctx.measureText(`  ${job}`).width : 0;
-        if (nw + jw <= W - padX * 2) break;
+        ctx.font = `800 ${fs}px ${FONT}`; const nw = name ? ctx.measureText(name).width : 0;
+        ctx.font = `700 ${fs}px ${FONT}`; const jw = job ? ctx.measureText(job).width : 0;
+        gap = name && job ? Math.round(fs * 0.55) : 0;
+        if (nw + gap + jw <= W - padX * 2) break;
       }
-      ctx.font = `800 ${fs}px ${FONT}`;
-      const nameW = ctx.measureText(name).width;
+      gap = name && job ? Math.round(fs * 0.55) : 0;
+      ctx.font = `800 ${fs}px ${FONT}`; const nameW = name ? ctx.measureText(name).width : 0;
+      ctx.font = `700 ${fs}px ${FONT}`; const jobW = job ? ctx.measureText(job).width : 0;
+      const total = nameW + gap + jobW;
       ctx.fillStyle = 'rgba(255,255,255,0.97)';
-      ctx.fillRect(0, y, Math.min(W, padX * 2 + nameW + (job ? ctx.measureText(`  ${job}`).width : 0)), creditH);
-      ctx.fillStyle = '#111'; ctx.fillText(name, padX, y + creditH / 2);
+      ctx.fillRect(0, y, Math.min(W, padX * 2 + total), creditH);
+      let x = padX;
+      if (name) {
+        ctx.font = `800 ${fs}px ${FONT}`; ctx.fillStyle = '#111';
+        ctx.fillText(name, x, y + creditH / 2);
+        x += nameW + gap;
+      }
       if (job) {
         ctx.font = `700 ${fs}px ${FONT}`; ctx.fillStyle = '#17468f';
-        ctx.fillText(job, padX + nameW + Math.round(fs * 0.55), y + creditH / 2);
+        ctx.fillText(job, x, y + creditH / 2);
       }
       y += creditH;
     }
     if (headlineH) {
       ctx.fillStyle = '#d60000'; ctx.fillRect(0, y, W, headlineH);
-      const title = info[1].toLocaleUpperCase('fr-FR');
+      const title = info[2].toLocaleUpperCase('fr-FR');
       const fs = fitText(ctx, title, W - padX * 2, Math.round(H * 0.045), 15, '900');
       ctx.font = `900 ${fs}px ${FONT}`; ctx.fillStyle = '#fff';
       ctx.fillText(title, padX, y + headlineH / 2);
@@ -1218,7 +1229,7 @@
       let lines = [];
       for (; fs >= 12; fs -= 1) {
         ctx.font = `700 ${fs}px ${FONT}`;
-        lines = wrap(ctx, info[2], W - padX * 2);
+        lines = wrap(ctx, info[3], W - padX * 2);
         if (lines.length <= 2) break;
       }
       const lineH = fs * 1.12;
@@ -1233,7 +1244,7 @@
    * Carte de vigilance d'un phénomène (comme à la télévision) : tous les départements de métropole
    * colorés selon leur niveau (vert si pas de vigilance), titre « VIGILANCE », nom du phénomène et
    * légende des niveaux Jaune, Orange, Rouge, Majeure. Fixe (pas de clignotement).
-   * infoLines / infoShow : bandeau d'infos universel (trois champs fixes), affiché seulement si infoShow.
+   * infoLines / infoShow : bandeau d'infos universel (quatre champs fixes), affiché seulement si infoShow.
    */
   function drawVigilanceMap(canvas, alert, { width = 1920, height = 1080, zoom = null, view = null, infoLines = null, infoShow = true } = {}) {
     canvas.width = width; canvas.height = height;
@@ -1249,7 +1260,7 @@
     ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
 
     const phenIds = (alert.phenomena && alert.phenomena.length ? alert.phenomena : [Number(alert.phenomenon)]).map(Number).filter((id) => id >= 1 && id <= 16);
-    // Les trois champs gardent une fonction fixe : nom et travail, titre rouge, description.
+    // Les quatre champs gardent une fonction fixe : nom, travail, titre rouge, description.
     // Ne pas supprimer les champs vides ici, sinon le titre prendrait la place du nom.
     const info = infoBandLines(infoLines != null ? infoLines : alert.infoLines);
     const { deps } = geoData();
@@ -1971,7 +1982,7 @@
   // final : « Rapport final » affiché : terre brune (comme la NHK), sinon verte (premières informations).
   // epicenter = false : croix de l'épicentre masquée.
   // magnitude = false : magnitude masquée (case « M5.7 » à côté de l'heure).
-  // infoLines : habillage BFMTV en bas (nom et travail, titre rouge, description), trois champs fixes ;
+  // infoLines : habillage BFMTV en bas (nom, travail, titre rouge, description), quatre champs fixes ;
   // infoShow = false : bandeau masqué (bouton afficher / masquer du sender).
   function drawShindoMap(canvas, a, { width = 1920, height = 1080, mini = false, view = null, final = false, epicenter = true, magnitude = true, infoLines = null, infoShow = true } = {}) {
     canvas.width = width; canvas.height = height;
