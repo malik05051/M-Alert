@@ -136,7 +136,7 @@
   // Webcam et bandeau d'évacuation, choisis et placés dans M-Alert-sender.
   let webcamState = null;
   let vig = null; // vigilance Météo-France (cartes et mini-cartes : départements du même phénomène)
-  let vigMap = null; // carte de vigilance choisie dans le sender : { phenomena, day, comment }
+  let vigMap = null; // carte de vigilance choisie dans le sender et affichée : { phenomena, day, comment }
   let vigStyle = 'mini'; // style d'un phénomène de vigilance seul : 'mini' (standard) ou 'vigilance' (TV)
   let evacState = null;
   /**
@@ -207,7 +207,9 @@
       coastPinned = typeof o.coast.alert === 'string' && o.coast.alert ? o.coast.alert : null;
       vigStyle = o.coast.vigStyle === 'vigilance' ? 'vigilance' : 'mini';
       const vm = o.coast.vig;
-      vigMap = vm && Array.isArray(vm.phenomena) && vm.phenomena.length
+      // Carte de vigilance affichée seulement si le bouton « Afficher la carte de Vigilance » est actif :
+      // masquée, elle ne s'affiche ni en carte plein écran ni en mini-carte.
+      vigMap = vm && vm.show === true && Array.isArray(vm.phenomena) && vm.phenomena.length
         ? { phenomena: vm.phenomena.map(Number).filter((id) => id >= 1 && id <= 16), day: [0, 1, 2].includes(Number(vm.day)) ? Number(vm.day) : 0,
           comment: typeof vm.comment === 'string' ? vm.comment : '' }
         : null;
