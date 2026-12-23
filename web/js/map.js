@@ -64,6 +64,10 @@
       minZoom: 4,
       maxZoom: 11,
       zoomSnap: 0.25,
+      // Dézoom progressif : un clic sur − ou un cran de molette change le zoom par petits pas
+      // (0,25 niveau, soit environ 19 % de taille en moins) au lieu de sauter d'un niveau entier.
+      zoomDelta: 0.25,
+      wheelPxPerZoomLevel: 300,
       preferCanvas: false,
     });
     // Netteté : avec un zoom fractionnaire (zoomSnap 0,25), un changement de vue sans glisser (zone,
