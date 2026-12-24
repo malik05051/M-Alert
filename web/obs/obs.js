@@ -448,7 +448,8 @@
 
   // Bandeau rouge « Alerte de … » en haut : texte selon le type, 3 secondes, types choisis dans le sender.
   const alertTopOn = () => alertTopSetting && (manualTop === null ? alertTopState.show : manualTop);
-  const alertTopTypes = (a) => !Array.isArray(alertTopState.types) || alertTopState.types.includes(M.alertKindKey(a));
+  // « Test à chaque mois » ne fait pas partie des types du bandeau rouge en haut.
+  const alertTopTypes = (a) => M.alertKindKey(a) !== 'testmensuel' && (!Array.isArray(alertTopState.types) || alertTopState.types.includes(M.alertKindKey(a)));
   const alertTopAllowed = (a) => Boolean(a) && alertTopOn() && alertTopTypes(a);
   function hideAlertTop() {
     clearTimeout(topTimer);
@@ -1059,15 +1060,18 @@
     const a = current();
     // Bandeau d'infos : réglage du script OBS, puis choix à la main, puis état de M-Alert-sender.
     const infoShow = infoBandSetting && (manualInfo === null ? infoState.show : manualInfo);
+    // Alerte tsunami / vagues-submersion (côtes) affichée : elle seule occupe l'image, sans texte en
+    // haut ni bandeau (sources séparées) dans OBS.
+    const coastNow = manualMap !== false && alerts.some((x) => wanted(x) && isCoast(x));
     if (textLayer) {
       if (a && a.id !== shownId) { shownId = a.id; shownAt = Date.now(); }
       if (a) markFirst(a.id);
       // Comme l'écran réduit : après reduceAfter secondes, le temps du bandeau (ou tant qu'un séisme
       // ou un tsunami est en cours), et le temps d'annoncer une annulation.
       const autoOn = textAuto && a && (hold === 0 || Date.now() - shownAt < hold * 1000 || stays(a)) && Date.now() - firstAt >= reduceAfter * 1000;
-      const on = manualText === true
+      const on = !coastNow && (manualText === true
         ? Boolean(topTextState.text) || Boolean(manualAlert()) || cancelOn()
-        : manualText === false ? false : Boolean(autoOn) || (cancelOn() && textShown);
+        : manualText === false ? false : Boolean(autoOn) || (cancelOn() && textShown));
       textShown = on;
       document.body.classList.toggle('text-off', !on);
       if (on) renderFond(manualText === true && !a ? manualAlert() : a);
@@ -1078,7 +1082,7 @@
       // Bandeau de l'alerte en cours, tant que la source est affichée (sans durée ni écran réduit).
       document.body.classList.toggle('top', q.get('pos') === 'top');
       const m = manualAlert();
-      document.body.classList.toggle('show-banner', Boolean(m));
+      document.body.classList.toggle('show-banner', Boolean(m) && !coastNow);
       const add = addedNow(m);
       const k = m ? `${m.id}:${m.revision || 0}${add ? (blink ? ':+' : ':-') : ''}` : '';
       if (m && k !== drawnKey) { B.drawBanner($('banner'), m, { width: 1600, height: 450, added: add, blinkOn: blink }); drawnKey = k; }
@@ -1161,6 +1165,9 @@
     const stayOn = alerts.filter(wanted).some(stays);
     reduce(Boolean(((autoOn || phase > 0 || stayOn) && (Date.now() - firstAt >= reduceAfter * 1000 || prevScene)) || (cancelOn() && prevScene)));
     document.body.classList.toggle('show-tsunami', mapOn);
+    // Carte plein écran d'un tsunami ou de vagues-submersion (forte houle comprise) : rien d'autre que
+    // la carte (ni bandeau, ni intensités, ni webcam, ni consigne, ni missile, ni encarts).
+    document.body.classList.toggle('coast-alone', Boolean(mapOn && tsu && isCoast(tsu)));
     // Alerte météo complétée par la vigilance Météo-France du même phénomène (tous les départements concernés).
     // Carte de vigilance d'un phénomène : la vue réglée dans le sender (glisser, zoomer) s'applique en plein écran.
     mapReq = mapOn ? { alert: mapAlert(B.withVigilance(tsu, vig)), zoom: isVigMap(tsu) || tsu.vigOnly ? miniZoom : null, view: isVigMap(tsu) || tsu.vigOnly ? miniView : null,
@@ -1263,6 +1270,9 @@
     manualMissile = null;
     manualCard = null;
     manualText = null;
+    // Tsunami / vagues-submersion : la carte repart en plein écran à chaque arrivée et à chaque
+    // relance (même alerte, même identifiant), même si le tableau était affiché à la main.
+    if (isCoast(a)) { coastId = null; coastStart = 0; coastShownAt = 0; manualBoard = null; }
     // Nouveau séisme : « Aucun risque de tsunami » et « Rapport final » à refaire à la main.
     if (a.category === 'seisme') { noTsunamiOn = false; finalOn = false; }
     if (cancelled) { cancelled = null; document.body.classList.remove('cancelling'); }
@@ -1272,12 +1282,15 @@
     if (sound && !fondLayer && !bannerLayer && window.MAlertSound && !a.signalVideo) {
       const S = window.MAlertSound;
       clearTimeout(arrived.soundTimer);
+      // OBS seulement : tsunami et vagues-submersion (forte houle comprise) jouent toujours
+      // tsunami.mp3, même pour un avertissement majeur (le reste de M-Alert garde majeur.mp3).
+      const sa = isCoast(a) ? { ...a, sound: 'tsunami' } : a;
       // Bandeau rouge « Alerte de … » (ou séisme) : « EEW (léger) » pendant les 3 s du bandeau,
       // puis le son de l'alerte (EEW, tsunami, rouge, majeur… selon le type et le niveau).
       if (topShown || a.category === 'seisme') {
-        S.play(a, { volume: 1, loop: false, file: 'seisme-leger' }).catch(() => {});
-        if (S.soundFile(a) !== 'seisme-leger') arrived.soundTimer = setTimeout(() => S.play(a, { volume: 1, loop: false }).catch(() => {}), 3200);
-      } else S.play(a, { volume: 1, loop: false }).catch(() => {});
+        S.play(sa, { volume: 1, loop: false, file: 'seisme-leger' }).catch(() => {});
+        if (S.soundFile(sa) !== 'seisme-leger') arrived.soundTimer = setTimeout(() => S.play(sa, { volume: 1, loop: false }).catch(() => {}), 3200);
+      } else S.play(sa, { volume: 1, loop: false }).catch(() => {});
     }
   }
 

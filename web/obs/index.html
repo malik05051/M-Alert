@@ -34,6 +34,11 @@
     #alertTop { position: fixed; left: 50%; top: 3vh; transform: translateX(-50%); display: none; max-width: 94vw; padding: .6vh 2.2vw .9vh;
       background: #ff0000; color: #fff; font: 500 5.4vh/1.15 "Noto Sans", "Segoe UI", Arial, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 0 1.6vh rgba(0,0,0,.45); z-index: 10; }
     body.show-alert-top #alertTop { display: block; }
+    /* Carte plein écran d'un tsunami ou de vagues-submersion : rien d'autre que la carte. */
+    body.coast-alone #banner, body.coast-alone #info, body.coast-alone #alertTop, body.coast-alone #miniMap,
+    body.coast-alone #coastTable, body.coast-alone #coastBoard, body.coast-alone #eew, body.coast-alone #shindoMap,
+    body.coast-alone #missileCard, body.coast-alone #missileLower, body.coast-alone #missileFlash, body.coast-alone #missileAdvice,
+    body.coast-alone #quakeFinal, body.coast-alone #quakeNotes, body.coast-alone #webcam, body.coast-alone #evac { display: none !important; }
     /* Tsunami / vagues-submersion après la carte plein écran : mini-carte et tableau des mesures. */
     #miniMap { position: fixed; right: 1vw; bottom: 1.5vh; width: 30vw; height: auto; display: none; opacity: .93; border: .2vh solid rgba(255,255,255,.35); }
     #coastTable { position: fixed; left: 1.5vw; bottom: 4vh; width: 46vw; display: none; font: 600 3.3vh/1.2 "Noto Sans", "Segoe UI", Arial, sans-serif; color: #fff; }
