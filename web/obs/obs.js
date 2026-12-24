@@ -136,6 +136,7 @@
   // Webcam et bandeau d'évacuation, choisis et placés dans M-Alert-sender.
   let webcamState = null;
   let vig = null; // vigilance Météo-France (cartes et mini-cartes : départements du même phénomène)
+  let vigOn = false; // bouton « Afficher la carte de Vigilance » actif dans le sender
   let vigMap = null; // carte de vigilance choisie dans le sender et affichée : { phenomena, day, comment }
   let vigStyle = 'mini'; // style d'un phénomène de vigilance seul : 'mini' (standard) ou 'vigilance' (TV)
   let evacState = null;
@@ -208,8 +209,10 @@
       vigStyle = o.coast.vigStyle === 'vigilance' ? 'vigilance' : 'mini';
       const vm = o.coast.vig;
       // Carte de vigilance affichée seulement si le bouton « Afficher la carte de Vigilance » est actif :
-      // masquée, elle ne s'affiche ni en carte plein écran ni en mini-carte.
-      vigMap = vm && vm.show === true && Array.isArray(vm.phenomena) && vm.phenomena.length
+      // masquée, elle ne s'affiche ni en carte plein écran ni en mini-carte (et aucune alerte ne prend
+      // le style « VIGILANCE » façon journal télévisé : les alertes météo gardent leur carte d'alerte).
+      vigOn = Boolean(vm && vm.show === true);
+      vigMap = vigOn && Array.isArray(vm.phenomena) && vm.phenomena.length
         ? { phenomena: vm.phenomena.map(Number).filter((id) => id >= 1 && id <= 16), day: [0, 1, 2].includes(Number(vm.day)) ? Number(vm.day) : 0,
           comment: typeof vm.comment === 'string' ? vm.comment : '' }
         : null;
@@ -381,8 +384,11 @@
   // hauteurs d'eau mesurées).
   const isFlood = (x) => Boolean(B.isFloodMap && B.isFloodMap(x));
   const isMap = (x) => isCoast(x) || isFlood(x);
-  // Carte de vigilance d'un phénomène : vigilance Météo-France ou alerte météo M-Alert (pluie-inondation, etc.).
-  const isVigMap = (x) => Boolean(B.isVigilanceMap ? B.isVigilanceMap(x) : (x && (x.vigOnly || (x.category || 'meteo') === 'meteo')));
+  // Carte de vigilance d'un phénomène : vigilance Météo-France ou alerte météo M-Alert (pluie-inondation, etc.),
+  // seulement quand le bouton « Afficher la carte de Vigilance » est actif. Masquée, les alertes météo
+  // gardent leur carte d'alerte standard (sans le style « VIGILANCE » façon journal télévisé).
+  const isVigMap = (x) => vigOn && Boolean(x) && (B.isVigilanceMap ? B.isVigilanceMap(x) : (x.vigOnly || (x.category || 'meteo') === 'meteo'));
+  const mapAlert = (a) => (a && !vigOn && B.isVigilanceMap && B.isVigilanceMap(a) ? { ...a, vigStyle: 'mini' } : a);
   // Alerte annulée (fausse alerte) : cadre d'annulation en bas à la place du bandeau, texte du haut
   // « Alerte de … annulée », pendant « hold » secondes (l'écran réduit reste le temps de l'annonce).
   let cancelled = null; // { alert, until }
@@ -1088,8 +1094,9 @@
     const lastCoast = isMap(lastAlert) ? lastAlert : null;
     // Alerte choisie dans M-Alert-sender, quelle qu'elle soit (toutes les alertes en carte et mini-carte).
     // « vig:<phénomène> » : vigilance Météo-France d'un phénomène (même si tous les départements sont verts),
-    // choisie dans le sender ; la vue déplacée ou zoomée dans le sender s'applique aussi à la carte pleine.
-    const vigPinned = coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4), { style: vigStyle }) : null;
+    // choisie dans le sender ; ignorée tant que la carte de Vigilance est masquée. La vue déplacée ou
+    // zoomée dans le sender s'applique aussi à la carte pleine.
+    const vigPinned = vigOn && coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4), { style: vigStyle }) : null;
     const vigMapPinned = vigMap && B.vigMapAlert ? B.vigMapAlert(vig, vigMap.phenomena, vigMap.day, { comment: vigMap.comment }) : null;
     const pinnedAny = vigMapPinned || (coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null);
     // Alerte de la carte annulée (fausse alerte) : la carte reste le temps de l'annonce, avec le cadre bleu.
@@ -1156,7 +1163,7 @@
     document.body.classList.toggle('show-tsunami', mapOn);
     // Alerte météo complétée par la vigilance Météo-France du même phénomène (tous les départements concernés).
     // Carte de vigilance d'un phénomène : la vue réglée dans le sender (glisser, zoomer) s'applique en plein écran.
-    mapReq = mapOn ? { alert: B.withVigilance(tsu, vig), zoom: isVigMap(tsu) || tsu.vigOnly ? miniZoom : null, view: isVigMap(tsu) || tsu.vigOnly ? miniView : null,
+    mapReq = mapOn ? { alert: mapAlert(B.withVigilance(tsu, vig)), zoom: isVigMap(tsu) || tsu.vigOnly ? miniZoom : null, view: isVigMap(tsu) || tsu.vigOnly ? miniView : null,
       infoLines: infoState.lines, infoShow } : null;
     document.body.classList.toggle('show-board', boardOn);
     if (boardOn) renderBoard(boardAlert);
@@ -1169,7 +1176,7 @@
     const tableOn = !mapOn && !boardOn && (manualTable === true ? Boolean(tableAlert) : manualTable === false ? false : phase === 2 && Boolean(tableAlert));
     document.body.classList.toggle('show-mini', miniOn);
     document.body.classList.toggle('show-table', tableOn);
-    miniReq = miniOn ? { alert: B.withVigilance(miniAlert, vig), zoom: miniZoom, view: miniView,
+    miniReq = miniOn ? { alert: mapAlert(B.withVigilance(miniAlert, vig)), zoom: miniZoom, view: miniView,
       infoLines: infoState.lines, infoShow } : null;
     drawMaps(true);
     if (tableOn) renderCoastTable(tableAlert);
