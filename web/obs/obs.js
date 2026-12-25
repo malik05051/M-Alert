@@ -119,6 +119,9 @@
   let manualTop = null; // OBS : null (selon M-Alert-sender et le script), true affiché, false masqué
   let topTimer = 0;
   let topShownAlert = null;
+  // Mise à jour qui ajoute des départements à une alerte au style bandeau : relance du bandeau
+  // rouge et du son au prochain rendu où l'alerte est bien affichée en bandeau.
+  let relaunchBanner = null;
   // Texte en haut (bande bleue) choisi dans M-Alert-sender : texte libre et affichage manuel
   // (null : comme le script OBS et les alertes, true : affiché, false : masqué).
   let topTextState = { text: '', show: null };
@@ -389,6 +392,10 @@
   // gardent leur carte d'alerte standard (sans le style « VIGILANCE » façon journal télévisé).
   const isVigMap = (x) => vigOn && Boolean(x) && (B.isVigilanceMap ? B.isVigilanceMap(x) : (x.vigOnly || (x.category || 'meteo') === 'meteo'));
   const mapAlert = (a) => (a && !vigOn && B.isVigilanceMap && B.isVigilanceMap(a) ? { ...a, vigStyle: 'mini' } : a);
+  // Alerte affichée au style bandeau (et non carte, écran missile ou vidéo) : le bandeau rouge et
+  // les sons de l'alerte suivent ce bandeau.
+  const bannerStyle = (x) => Boolean(x) && !isMap(x) && !missileLike(x) && !x.signalVideo
+    && !(vigOn && coastPinned === x.id && isVigMap(x));
   // Alerte annulée (fausse alerte) : cadre d'annulation en bas à la place du bandeau, texte du haut
   // « Alerte de … annulée », pendant « hold » secondes (l'écran réduit reste le temps de l'annonce).
   let cancelled = null; // { alert, until }
@@ -1161,6 +1168,19 @@
     const add = addedNow(shown);
     const key = shown ? `${shown.id}:${shown.revision || 0}${add ? (blink ? ':+' : ':-') : ''}` : '';
     if (bannerOn && key !== drawnKey) { B.drawBanner($('banner'), shown, { width: 1600, height: 450, added: add, blinkOn: blink }); drawnKey = key; }
+    // Alertes au style bandeau dont des départements viennent d'être ajoutés : bandeau rouge et son
+    // relancés comme à l'arrivée (si le bandeau rouge est activé, il se réaffiche).
+    if (relaunchBanner) {
+      if (Date.now() - relaunchBanner.at > 5000) relaunchBanner = null;
+      else if (bannerOn && shown && shown.id === relaunchBanner.id && (shown.revision || 0) === relaunchBanner.revision) {
+        relaunchBanner = null;
+        const topShown = showAlertTop(shown);
+        // Sons de l'alerte encore en cours (EEW léger, EEW…) : ne pas les rejouer tant qu'ils ne
+        // sont pas terminés ; le bandeau rouge se réaffiche quand même.
+        const S = window.MAlertSound;
+        if (!S || typeof S.isPlaying !== 'function' || !S.isPlaying()) playAlertSound(shown, topShown);
+      }
+    }
     // Annulation : l'écran réduit (s'il l'est déjà) reste le temps de l'annonce.
     const stayOn = alerts.filter(wanted).some(stays);
     reduce(Boolean(((autoOn || phase > 0 || stayOn) && (Date.now() - firstAt >= reduceAfter * 1000 || prevScene)) || (cancelOn() && prevScene)));
@@ -1279,19 +1299,22 @@
     shownId = a.id;
     shownAt = Date.now();
     markFirst(a.id);
-    if (sound && !fondLayer && !bannerLayer && window.MAlertSound && !a.signalVideo) {
-      const S = window.MAlertSound;
-      clearTimeout(arrived.soundTimer);
-      // OBS seulement : tsunami et vagues-submersion (forte houle comprise) jouent toujours
-      // tsunami.mp3, même pour un avertissement majeur (le reste de M-Alert garde majeur.mp3).
-      const sa = isCoast(a) ? { ...a, sound: 'tsunami' } : a;
-      // Bandeau rouge « Alerte de … » (ou séisme) : « EEW (léger) » pendant les 3 s du bandeau,
-      // puis le son de l'alerte (EEW, tsunami, rouge, majeur… selon le type et le niveau).
-      if (topShown || a.category === 'seisme') {
-        S.play(sa, { volume: 1, loop: false, file: 'seisme-leger' }).catch(() => {});
-        if (S.soundFile(sa) !== 'seisme-leger') arrived.soundTimer = setTimeout(() => S.play(sa, { volume: 1, loop: false }).catch(() => {}), 3200);
-      } else S.play(sa, { volume: 1, loop: false }).catch(() => {});
-    }
+    playAlertSound(a, topShown);
+  }
+
+  // Son d'une alerte (arrivée, relance, ou départements ajoutés à une alerte au style bandeau).
+  function playAlertSound(a, topShown) {
+    if (!sound || fondLayer || bannerLayer || !window.MAlertSound || a.signalVideo) return;
+    const S = window.MAlertSound;
+    // OBS seulement : tsunami et vagues-submersion (forte houle comprise) jouent toujours
+    // tsunami.mp3, même pour un avertissement majeur (le reste de M-Alert garde majeur.mp3).
+    const sa = isCoast(a) ? { ...a, sound: 'tsunami' } : a;
+    // Bandeau rouge « Alerte de … » affiché au-dessus du bandeau de l'alerte (ou séisme) : « EEW
+    // (léger) » joue en même temps que le son de l'alerte (EEW, tsunami, rouge, majeur…), qui n'attend
+    // pas la fin du son léger. « EEW (léger) » passe par oneShot pour ne pas couper ce son.
+    const sf = S.soundFile(sa);
+    if (sf !== 'seisme-leger' && ((bannerStyle(a) && topShown) || a.category === 'seisme')) S.oneShot('seisme-leger', 1).catch(() => {});
+    S.play(sa, { volume: 1, loop: false }).catch(() => {});
   }
 
   // Style d'un autre type d'alerte, choisi dans le sender pour une alerte (« as:cat:tsunami »,
@@ -1407,6 +1430,11 @@
         // Séisme : le bandeau ne revient que pour des départements ajoutés (pas pour la magnitude ou
         // les intensités recalculées).
         if (msg.alert.id === shownId && (msg.alert.category !== 'seisme' || added.length)) shownAt = Date.now();
+        // Départements ajoutés à une alerte au style bandeau : l'alerte est relancée (bandeau rouge
+        // réaffiché et son rejoué), avec les départements ajoutés clignotants sur le bandeau.
+        if (added.length && msg.alert.id === shownId && !fondLayer && !bannerLayer) {
+          relaunchBanner = { id: msg.alert.id, revision: msg.alert.revision || 0, at: Date.now() };
+        }
         if (msg.alert.id === coastId) coastShownAt = Date.now();
         // Mise à jour d'une alerte missile (n'importe laquelle) : écran plein à nouveau.
         if (msg.alert.category === 'missile' && wanted(msg.alert)) { missileId = msg.alert.id; missileStart = Date.now(); manualCard = null; }

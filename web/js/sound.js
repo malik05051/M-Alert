@@ -23,6 +23,9 @@
   let synthTimer = null;
   let synthNodes = [];
   let loopToken = 0;
+  // Sons en cours (play et oneShot, Web Audio, <audio> ou sirène synthétique) : sert à savoir si
+  // un son d'alerte n'est pas encore terminé avant d'en relancer un.
+  const activeVoices = new Set();
 
   function audioContext() {
     if (!ctx) {
@@ -92,6 +95,8 @@
     }
     src.connect(gain);
     gain.connect(c.destination);
+    src.addEventListener('ended', () => activeVoices.delete(src), { once: true });
+    activeVoices.add(src);
     src.start();
     sources.push(src, gain);
     return src;
@@ -184,6 +189,7 @@
     a.loop = false;
     a.pause();
     liveAudio.delete(a);
+    activeVoices.delete(a);
   }
 
   function tryFile(src, volume, loop, token) {
@@ -192,6 +198,8 @@
       a.volume = volume;
       a.loop = loop;
       liveAudio.add(a);
+      activeVoices.add(a);
+      a.addEventListener('ended', () => { liveAudio.delete(a); activeVoices.delete(a); if (audioEl === a) audioEl = null; }, { once: true });
       // Un son d'une alerte déjà coupée ne doit jamais se (re)mettre à jouer.
       a.addEventListener('play', () => { if (token !== loopToken) silence(a); });
       a.addEventListener('error', () => { silence(a); resolve(null); }, { once: true });
@@ -218,6 +226,8 @@
       gain.gain.linearRampToValueAtTime(volume * 0.5, start + 0.02);
       gain.gain.setValueAtTime(volume * 0.5, start + dur - 0.03);
       gain.gain.linearRampToValueAtTime(0, start + dur);
+      o.addEventListener('ended', () => activeVoices.delete(o), { once: true });
+      activeVoices.add(o);
       o.start(start);
       o.stop(start + dur);
       synthNodes.push(o);
@@ -255,6 +265,8 @@
     gain.gain.linearRampToValueAtTime(volume * 0.25, t0 + 0.05);
     gain.gain.setValueAtTime(volume * 0.25, t0 + dur - 0.1);
     gain.gain.linearRampToValueAtTime(0, t0 + dur);
+    o.addEventListener('ended', () => activeVoices.delete(o), { once: true });
+    activeVoices.add(o);
     o.start(t0);
     o.stop(t0 + dur);
     synthNodes.push(o, filter);
@@ -264,9 +276,11 @@
   function stop() {
     loopToken++;
     clearTimeout(synthTimer);
+    synthTimer = null;
     audioEl = null;
     for (const a of [...liveAudio]) silence(a);
     for (const n of sources) {
+      activeVoices.delete(n);
       try {
         if (n.stop) n.stop();
         n.disconnect();
@@ -274,6 +288,7 @@
     }
     sources = [];
     for (const n of synthNodes) {
+      activeVoices.delete(n);
       try {
         if (n.stop) n.stop();
         n.disconnect();
@@ -366,20 +381,29 @@
           gain.gain.value = volume;
           src.connect(gain);
           gain.connect(c.destination);
+          src.addEventListener('ended', () => activeVoices.delete(src), { once: true });
+          activeVoices.add(src);
           src.start();
           return;
         }
       } catch (_) { /* repli sur <audio> */ }
     }
     for (const n of isCustom(name) ? [name, natural] : [name]) {
+      const a = new Audio(srcOf(n));
       try {
-        const a = new Audio(srcOf(n));
         a.volume = volume;
+        const done = () => activeVoices.delete(a);
+        a.addEventListener('ended', done, { once: true });
+        a.addEventListener('error', done, { once: true });
+        activeVoices.add(a);
         await a.play();
         return;
-      } catch (_) { /* son bloqué par le navigateur, ou introuvable : son suivant */ }
+      } catch (_) { activeVoices.delete(a); /* son bloqué par le navigateur, ou introuvable : son suivant */ }
     }
   }
 
-  window.MAlertSound = { play, stop, unlock, isLocked, soundFile, oneShot, configure, setDefaults, setServer, resolve, isCustom, SOUND_FILES };
+  /** Vrai si un son joué par play() ou oneShot() n'est pas encore terminé. */
+  const isPlaying = () => activeVoices.size > 0 || Boolean(synthTimer);
+
+  window.MAlertSound = { play, stop, unlock, isLocked, isPlaying, soundFile, oneShot, configure, setDefaults, setServer, resolve, isCustom, SOUND_FILES };
 })();
