@@ -129,7 +129,14 @@ end
 -- Source navigateur par nom (créée ou mise à jour), avec une référence à relâcher.
 local function upsert_browser(name, data)
   local src = obs.obs_get_source_by_name(name)
-  if src ~= nil then obs.obs_source_update(src, data) else src = obs.obs_source_create("browser_source", name, data, nil) end
+  if src ~= nil then
+    obs.obs_source_update(src, data)
+    -- Source mise à jour par le plugin actif : elle doit être allumée, même si une désactivation
+    -- précédente l'avait laissée éteinte dans la collection.
+    if is_enabled() then obs.obs_source_set_enabled(src, true) end
+  else
+    src = obs.obs_source_create("browser_source", name, data, nil)
+  end
   return src
 end
 
@@ -467,6 +474,8 @@ local function apply(st, demo)
     obs.script_log(obs.LOG_ERROR, "M-Alert : impossible de créer la source navigateur « " .. name .. " ».")
     return
   end
+  -- Plugin actif (apply est refusé sinon) : la source doit être allumée.
+  obs.obs_source_set_enabled(src, true)
   overlay_name = name
   -- Dans la scène en cours (ajoutée si elle n'y est pas encore), au premier plan. Depuis la scène de
   -- l'écran réduit : dans la scène d'avant.
@@ -673,10 +682,11 @@ local function toggle_plugin()
   obs.obs_data_set_bool(settings_ref, "enabled", not is_enabled())
   apply_enabled(is_enabled())
 end
--- Au démarrage d'OBS : plugin laissé désactivé, sources éteintes une fois chargées.
+-- Au démarrage d'OBS : sources laissées éteintes par une désactivation précédente rallumées quand le
+-- plugin est activé (la page reprend son adresse) ; sinon éteintes une fois chargées.
 local function startup_check()
   obs.timer_remove(startup_check)
-  if is_enabled() then applied_enabled = true else apply_enabled(false, true) end
+  apply_enabled(is_enabled(), true)
 end
 
 function script_defaults(st)
