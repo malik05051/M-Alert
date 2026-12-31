@@ -309,7 +309,9 @@ public class AlertService extends Service {
     private void notifyAlert(JSONObject a) {
         String sound = soundOf(a);
         int level = a.optInt("level", 1);
-        String title = (a.optBoolean("test") ? "[TEST] " : "") + a.optString("levelName", "Alerte") + " — " + a.optString("title");
+        String mobileTitle = a.optString("mobileTitle", "").trim();
+        String title = (a.optBoolean("test") ? "[TEST] " : "")
+            + (mobileTitle.isEmpty() ? a.optString("levelName", "Alerte") + " — " + a.optString("title") : mobileTitle);
         String text = a.optString("description");
         // Séisme : en deux langues, comme une alerte d'urgence japonaise.
         if ("seisme".equals(a.optString("category"))) {

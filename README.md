@@ -209,7 +209,9 @@ Les sons sont dans `web/sounds/` :
 | `countdown.mp3` | Bip du compte à rebours avant l'onde S |
 | `rouge.mp3` | Rouge, et toutes les alertes **missile** |
 | `majeur.mp3` | Alertes **majeures** (rose), même tsunami ou crues, sauf tremblement de terre |
-| `tsunami.mp3` | **Crues**, **pluie-inondation**, **tsunami** et **vagues-submersion** (sauf en majeure) |
+| `tsunami.mp3` | **Crues**, **pluie-inondation**, **inondation**, **tsunami** et **vagues-submersion** (sauf en majeure) |
+| `alerte-mobile.mp3` | Application mobile : alertes orange, rouges et majeures (sauf tremblement de terre) |
+| `redirection.mp3` | Bouton « Redirection » : alerte d'urgence jouée dans OBS |
 
 Chaque utilisateur peut choisir un autre de ces sons et un volume pour chaque type d'alerte dans ⚙ Réglages > **Sons des alertes** (bouton ▶ pour écouter). Dans **Réglages avancés du son** :
 

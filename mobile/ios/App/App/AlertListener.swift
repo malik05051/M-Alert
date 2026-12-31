@@ -544,7 +544,10 @@ enum AlertNotifier {
         guard claim(id) else { return }
         let level = Int(num(a["level"]) ?? 1)
         let test = a["test"] as? Bool == true ? "[TEST] " : ""
-        var parts = [(title: "\(test)\(a["levelName"] as? String ?? "Alerte") — \(a["title"] as? String ?? "")",
+        let mobileTitle = (a["mobileTitle"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts = [(title: mobileTitle.isEmpty
+                        ? "\(test)\(a["levelName"] as? String ?? "Alerte") — \(a["title"] as? String ?? "")"
+                        : test + mobileTitle,
                       body: a["description"] as? String ?? "")]
         if a["category"] as? String == "seisme" {
             parts = Quake.notificationParts(a, settings: settings).map { (title: test + $0.title, body: $0.body) }

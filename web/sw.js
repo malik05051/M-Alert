@@ -50,7 +50,9 @@ self.addEventListener('push', (event) => {
       const levelText = (alert.vigilance || alert.category === 'tsunami' || alert.category === 'seisme' || alert.category === 'blocus' || alert.category === 'missile' || alert.category === 'attentat' || alert.category === 'incendie' || ((alert.category || 'meteo') === 'meteo' && [10, 11].includes(Number(alert.phenomenon)))) && alert.levelName
         ? alert.levelName // « Avis de tsunami », « Alerte séisme élevé »…
         : alert.level === 1 ? 'Information' : alert.level === 5 ? 'ALERTE MAJEURE' : 'Alerte ' + LEVELS[alert.level];
-      title = `${prefix}${levelText} — ${alert.title}`;
+      // Titre de notification mobile prévu par le sender (ex. « Inondation imminente !… »).
+      const mobileTitle = typeof alert.mobileTitle === 'string' ? alert.mobileTitle.trim() : '';
+      title = mobileTitle ? `${prefix}${mobileTitle}` : `${prefix}${levelText} — ${alert.title}`;
       const heights = alert.category === 'tsunami'
         ? [alert.waveHeight, ...(alert.tsunamiTable || []).map((r) => r.height)].filter((h) => typeof h === 'number')
         : [];

@@ -260,6 +260,8 @@
     'bra-auto': { label: '🤖 Alerte automatique · bulletin avalanche de Météo-France', short: '🏔️ automatique (bulletin avalanche)' },
     forets: { label: '🔥 Météo des forêts de Météo-France (validée dans M-Alert-sender)', short: '🔥 Météo des forêts' },
     'forets-auto': { label: '🤖 Alerte automatique · Météo des forêts de Météo-France', short: '🔥 automatique (Météo des forêts)' },
+    'inondation-auto': { label: '🤖 Alerte automatique · hauteurs d\'eau des stations (Hub\'Eau)', short: '💧 automatique (stations)' },
+    inondation: { label: '💧 Hauteurs d\'eau des stations (Hub\'Eau) · alerte validée par M-Alert', short: '💧 stations' },
     'pollution-auto': { label: '🤖 Alerte automatique · prévision de qualité de l\'air (Copernicus CAMS)', short: '🌫️ automatique (prévision)' },
     pollution: { label: '🌫️ Prévision de qualité de l\'air (Copernicus CAMS) · alerte validée par M-Alert', short: '🌫️ prévision' },
     'tornado-auto': { label: '🤖 Alerte automatique · tornade (simulation des règles)', short: '🌪️ automatique' },

@@ -109,8 +109,10 @@
 
     let tiles = null;
     const state = {
-      vigilance: {},      // code -> { level, phenomena }
+      vigilance: {},      // code -> { level, phenomena, manual }
       alertLevels: {},    // code -> niveau d'alerte M-Alert le plus élevé
+      alertMeteoLevels: {}, // code -> niveau des alertes météo M-Alert
+      alertOtherLevels: {}, // code -> niveau des autres alertes M-Alert (séisme, missile…)
       highlighted: new Set(),
       selected: new Set(),
       ncSelected: new Set(), // communes de Nouvelle-Calédonie choisies (vide : toute la Nouvelle-Calédonie)
@@ -145,9 +147,15 @@
       // Alerte M-Alert en cours : tout le département prend la couleur du niveau d'alerte, avec la
       // même luminosité et la même frontière noire que les autres départements.
       // Une vigilance plus forte (orange Météo-France sous une alerte M-Alert jaune) garde sa couleur.
-      const vigLevel = (state.vigilance[code] || {}).level || 0;
+      const vigObj = state.vigilance[code] || {};
+      const vigLevel = vigObj.level || 0;
+      // Une entrée manuelle (vigilance saisie ou corrigée à la main) prime sur les alertes météo
+      // M-Alert ; les autres alertes (séisme, missile…) restent affichées.
+      const meteoLevel = vigObj.manual ? 0 : ((state.alertMeteoLevels && state.alertMeteoLevels[code]) || 0);
+      const otherLevel = (state.alertOtherLevels && state.alertOtherLevels[code]) || 0;
+      const alertRaw = Math.max(meteoLevel, otherLevel);
       // Test à chaque mois : sa couleur partout (Nouvelle-Calédonie comprise), même sur une vigilance.
-      const alertLevel = state.alertLevels[code] >= vigLevel || (state.forced && state.forced.has(code)) ? state.alertLevels[code] : 0;
+      const alertLevel = alertRaw >= vigLevel || (state.forced && state.forced.has(code)) ? alertRaw : 0;
       // Département ajouté à l'alerte : phase « éteinte » du clignotement, couleur habituelle.
       const blinkOff = blinking.has(code) && blinkPhaseOff();
       if (alertLevel && !blinkOff) {
@@ -217,8 +225,9 @@
         if (state.ncSelected.has(code)) Object.assign(s, { color: '#22d3ee', weight: 2.5, dashArray: '6 4' });
         else Object.assign(s, { color: '#0b1220', weight: 0.6, dashArray: null });
       }
-      const lv = state.communeLevels[code];
-      const vigLevel = (state.vigilance['988'] || {}).level || 0;
+      const vig988 = state.vigilance['988'] || {};
+      const lv = vig988.manual ? 0 : state.communeLevels[code];
+      const vigLevel = vig988.level || 0;
       if (lv && lv >= vigLevel && LEVELS[lv]) s.fillColor = LEVELS[lv].color;
       return s;
     }
@@ -327,6 +336,8 @@
     /** Niveaux des alertes en cours (départements, côtes) et vigilance vagues-submersion sur les côtes. */
     function applyAlerts() {
       const levels = {};
+      const meteoLevels = {};
+      const otherLevels = {};
       const tsunami = {};
       const communeLevels = {};
       const sectionLevels = {};
@@ -335,6 +346,10 @@
         // Tsunami et vagues-submersion : la côte est colorée, pas le département.
         const coastal = a.category === 'tsunami' || ((a.category || 'meteo') === 'meteo' && COASTAL_PHENOMENA.has(Number(a.phenomenon)));
         const target = coastal ? tsunami : levels;
+        const meteo = (a.category || 'meteo') === 'meteo';
+        // Niveau sur le département : les alertes météo sont distinguées des autres pour la priorité
+        // aux entrées manuelles de vigilance.
+        const addLevel = (c, lv) => { if (target !== levels) { target[c] = Math.max(target[c] || 0, lv); return; } levels[c] = Math.max(levels[c] || 0, lv); const bucket = meteo ? meteoLevels : otherLevels; bucket[c] = Math.max(bucket[c] || 0, lv); };
         // Tsunami avec tableau par côte : chaque côte prend son propre niveau.
         if (a.category === 'tsunami' && Array.isArray(a.tsunamiTable) && a.tsunamiTable.length) {
           for (const r of a.tsunamiTable) target[r.department] = Math.max(target[r.department] || 0, r.level);
@@ -348,7 +363,7 @@
             const from = (r.from || '').slice(0, 10);
             const to = (r.to || r.from || '').slice(0, 10);
             if (from && (state.dayDate < from || state.dayDate > to)) continue;
-            target[r.department] = Math.max(target[r.department] || 0, r.level);
+            addLevel(r.department, r.level);
           }
           continue;
         }
@@ -363,7 +378,7 @@
           for (const id of a.vicSections) sectionLevels[id] = Math.max(sectionLevels[id] || 0, a.level);
           continue;
         }
-        for (const c of codes) target[c] = Math.max(target[c] || 0, a.level);
+        for (const c of codes) addLevel(c, a.level);
       }
       state.communeLevels = communeLevels;
       state.sectionLevels = sectionLevels;
@@ -375,6 +390,8 @@
         if (ph && ph.level >= 2) vigCoast[c] = ph.level;
       }
       state.alertLevels = levels;
+      state.alertMeteoLevels = meteoLevels;
+      state.alertOtherLevels = otherLevels;
       refreshAll();
       renderTsunami(tsunami);
       drawCoasts(vigCoast, vigCoastGroup, vigCoastRenderer);
@@ -907,11 +924,14 @@
        * options.top : hauteur (px) cachée en haut de la carte, par exemple par le bandeau d'alerte.
        */
       focus(codes, { epicenter, top = 0 } = {}) {
-        const fly = { duration: 0.8, maxZoom: 8, paddingTopLeft: [20, top + 20], paddingBottomRight: [20, 20] };
         if (!codes || !codes.length || codes.includes('ALL')) {
-          map.flyToBounds(FRANCE_BOUNDS, { ...fly, maxZoom: undefined });
+          // Toute la France : cadrée sur la carte entière, sans marge pour un bandeau d'alerte
+          // (sinon le zoom demandé passerait sous le cadrage « France entière » et la carte
+          // resterait dézoomée avec des marges vides après « J'ai compris »).
+          map.flyToBounds(FRANCE_BOUNDS, { duration: 0.8, maxZoom: 8 });
           return;
         }
+        const fly = { duration: 0.8, maxZoom: 8, paddingTopLeft: [20, top + 20], paddingBottomRight: [20, 20] };
         let bounds = null;
         for (const c of codes) {
           if (!layers[c]) continue;

@@ -431,27 +431,98 @@
    * style 'mini' : carte standard (couleurs des départements, comme avant), en plein écran comme en
    * mini-carte.
    */
-  function vigAlert(vig, phenomenon, { style = 'mini' } = {}) {
+  function vigAlert(vig, phenomenon, { style = 'mini', alerts = [], day = 0 } = {}) {
     const id = Number(phenomenon);
-    const p = vigPeriod(vig);
+    const p = day === 2 ? (vig && vig.outlook) || null : vigPeriod(vig) || ((vig && vig.periods) || [])[day] || null;
     if (!id || !p) return null;
-    const levels = vigLevelsOf(vig, id);
+    const st = vigDayLevels(vig, day, alerts, new Set([id]));
+    const { levels, depPhenomena } = st;
     const list = Object.keys(levels).sort();
     const kind = M && M.alertKind ? M.alertKind({ category: 'meteo', phenomenon: id }).name : `phénomène ${id}`;
     return {
       id: `vig:${id}`, vigilance: true, vigOnly: true, allLevels: true, category: 'meteo', phenomenon: id,
       vigStyle: style === 'vigilance' ? 'vigilance' : 'mini',
       level: list.length ? Math.max(...list.map((c) => levels[c])) : 1,
-      departments: list, depLevels: levels,
+      departments: list, depLevels: levels, depPhenomena,
       title: `Vigilance Météo-France — ${kind}`,
       createdAt: p.begin, updatedAt: p.begin, expiresAt: p.end,
     };
   }
 
   /**
+   * Niveaux d'un jour pour la carte de Vigilance (vigilance Météo-France + alertes météo M-Alert
+   * actives, les entrées manuelles/corrigées primant sur les alertes, comme sur la carte de gauche).
+   * only : Set des phénomènes demandés (sinon tous). Renvoie aussi les phénomènes présents.
+   */
+  function vigDayLevels(vig, day = 0, alerts = [], only = null) {
+    const p = day === 2 ? (vig && vig.outlook) || null : ((vig && vig.periods) || [])[day] || null;
+    const dayDate = p && p.date ? p.date
+      : p && p.begin ? (M && M.periodDate ? M.periodDate(p, day) : new Date(p.begin).toISOString().slice(0, 10))
+        : (M && M.periodDate ? M.periodDate(null, day) : null);
+    const levels = {};
+    const depPhenomena = {};
+    const present = new Set();
+    const manual = new Set();
+    const addPhen = (code, id, lv) => {
+      levels[code] = Math.max(levels[code] || 0, lv);
+      const arr = (depPhenomena[code] ||= []);
+      if (!arr.includes(id)) arr.push(id);
+      present.add(id);
+    };
+    for (const [code, d] of Object.entries((p && p.departments) || {})) {
+      if (d && d.manual) manual.add(code);
+      for (const ph of (d && d.phenomena) || []) {
+        const id = Number(ph.id);
+        const lv = Math.min(5, Number(ph.level) || 0);
+        if (lv < 2 || id < 1 || id > 16 || (only && !only.has(id))) continue;
+        addPhen(code, id, lv);
+      }
+    }
+    for (const a of alerts || []) {
+      if (!a || a.pending || a.test || a.cancelledAt) continue;
+      if (M && M.isActive && !M.isActive(a)) continue;
+      if ((a.category || 'meteo') !== 'meteo') continue;
+      const id = Number(a.phenomenon);
+      if (id < 1 || id > 16 || (only && !only.has(id))) continue;
+      const rows = a.forecastTable && Array.isArray(a.forecastTable.rows) ? a.forecastTable.rows : null;
+      const add = (code, lv) => {
+        if (!code || manual.has(code)) return;
+        lv = Math.min(5, Number(lv) || 0);
+        if (lv < 2) return;
+        addPhen(code, id, lv);
+      };
+      if (rows) {
+        const deps = (a.departments || []).includes('ALL') ? null : new Set(a.departments || []);
+        for (const r of rows) {
+          if (!r || (deps && !deps.has(r.department))) continue;
+          const from = (r.from || '').slice(0, 10);
+          const to = (r.to || r.from || '').slice(0, 10);
+          if (from && dayDate && (dayDate < from || dayDate > to)) continue;
+          add(r.department, r.level);
+        }
+        continue;
+      }
+      if (Number(a.level) < 2) continue;
+      const codes = (a.departments || []).includes('ALL')
+        ? Object.keys((p && p.departments) || geoData().deps)
+        : a.departments || [];
+      for (const c of codes) add(c, a.level);
+    }
+    return { period: p, dayDate, levels, depPhenomena, present };
+  }
+
+  /** Phénomènes présents (vigilance + alertes actives) d'un jour pour la carte de Vigilance. */
+  function vigMapPhenomena(vig, day = 0, alerts = []) {
+    const st = vigDayLevels(vig, day, alerts);
+    return [...st.present].filter((id) => id >= 1 && id <= 16).sort((a, b) => a - b);
+  }
+
+  /**
    * Carte de vigilance de plusieurs phénomènes, pour un jour donné (0 : aujourd'hui, 1 : demain,
-   * 2 : après-demain, prévu par M-Alert). Niveaux des départements fusionnés (le plus haut l'emporte).
-   * opts.comment : note sous la légende ; le bandeau d'infos est passé au dessin (infoLines).
+   * 2 : après-demain, prévu par M-Alert). Niveaux des départements fusionnés (vigilance + alertes
+   * M-Alert actives, le plus haut l'emporte ; les entrées manuelles priment sur les alertes météo).
+   * opts.comment : note sous la légende ; opts.alerts : alertes actives ; le bandeau d'infos est
+   * passé au dessin (infoLines).
    */
   function vigMapAlert(vig, phenomena, day = 0, opts = {}) {
     const ids = (Array.isArray(phenomena) ? phenomena : [phenomena]).map(Number).filter((id) => id >= 1 && id <= 16);
@@ -462,17 +533,8 @@
     if (!p && !vig) return null;
     const periodBegin = p ? p.begin : (vig.updatedAt || new Date().toISOString());
     const periodEnd = p ? p.end : periodBegin;
-    const levels = {};
-    const depPhenomena = {};
-    for (const id of ids) {
-      for (const [code, d] of Object.entries((p && p.departments) || {})) {
-        for (const ph of (d && d.phenomena) || []) {
-          if (Number(ph.id) !== id || Number(ph.level) < 2) continue;
-          levels[code] = Math.max(levels[code] || 0, Math.min(5, Number(ph.level)));
-          (depPhenomena[code] ||= []).push(id);
-        }
-      }
-    }
+    const st = vigDayLevels(vig, day, opts.alerts || [], new Set(ids));
+    const { levels, depPhenomena } = st;
     const list = Object.keys(levels).sort();
     const kind = ids.map((id) => (M && M.alertKind ? M.alertKind({ category: 'meteo', phenomenon: id }).name : `phénomène ${id}`));
     return {
@@ -584,7 +646,9 @@
   function reportLevels(period, alerts, dayStart, dayEnd) {
     const dep = {}; const ph = {}; const slots = {}; const cat = {};
     const up = (o, k, v) => { if (v > (o[k] || 0)) o[k] = v; };
+    const manual = new Set();
     for (const [code, d] of Object.entries((period && period.departments) || {})) {
+      if (d && d.manual) manual.add(code);
       up(dep, code, d.level || 1);
       for (const x of d.phenomena || []) {
         up((ph[x.id] = ph[x.id] || {}), code, x.level);
@@ -595,16 +659,23 @@
     for (const a of alerts || []) {
       const from = Date.parse(a.createdAt); const to = Date.parse(a.expiresAt);
       if (!(from < dayEnd && (a.noEnd || to > dayStart)) || a.level < 2) continue;
+      const meteo = (a.category || 'meteo') === 'meteo';
       const codes = (a.departments || []).includes('ALL') ? Object.keys(geoData().deps) : a.departments || [];
       const rows = a.forecastTable && Array.isArray(a.forecastTable.rows) ? a.forecastTable.rows : null;
+      let used = false;
       for (const c of codes) {
+        // Entrée manuelle/corrigée : elle prime sur les alertes météo M-Alert (mais pas sur les
+        // autres alertes : séisme, missile…).
+        if (meteo && manual.has(c)) continue;
         const r = rows && rows.find((x) => x.department === c);
         const lv = r ? r.level : a.level;
+        if (lv < 2) continue;
+        used = true;
         up(dep, c, lv);
-        if ((a.category || 'meteo') === 'meteo') up((ph[a.phenomenon] = ph[a.phenomenon] || {}), c, lv);
+        if (meteo) up((ph[a.phenomenon] = ph[a.phenomenon] || {}), c, lv);
         else up((cat[a.category] = cat[a.category] || {}), c, lv);
       }
-      if ((a.category || 'meteo') === 'meteo') (slots[a.phenomenon] = slots[a.phenomenon] || []).push({ begin: new Date(Math.max(from, dayStart)).toISOString(), end: new Date(a.noEnd ? dayEnd : Math.min(to, dayEnd)).toISOString(), level: a.level });
+      if (used && meteo) (slots[a.phenomenon] = slots[a.phenomenon] || []).push({ begin: new Date(Math.max(from, dayStart)).toISOString(), end: new Date(a.noEnd ? dayEnd : Math.min(to, dayEnd)).toISOString(), level: a.level });
     }
     return { dep, ph, slots, cat };
   }
@@ -1238,6 +1309,17 @@
       lines.slice(0, 2).forEach((line, i) => ctx.fillText(line, padX, firstY + i * lineH));
     }
     return bandH;
+  }
+
+  /**
+   * Bandeau d'infos seul, pour un calque OBS transparent : le bandeau est dessiné en bas de la
+   * toile, à la taille de l'écran. Renvoie sa hauteur en pixels (0 si aucun texte).
+   */
+  function drawInfoBandCanvas(canvas, infoLines, { width = 1920, height = 1080 } = {}) {
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, width, height);
+    return drawInfoBand(ctx, width, height, infoLines);
   }
 
   /**
@@ -2284,5 +2366,5 @@
   /** Nom français de chaque message (listes du sender). */
   const EVAC_NAMES = Object.fromEntries(Object.entries(EVAC).map(([k, v]) => [k, v.fr[0]]));
 
-  window.MAlertBanner = { drawShindoMap, maxShindo, drawPicto, setRivers, isFloodMap, isVigilanceMap, drawVigReport, vigilancePdf, pdfFromJpegs, evacHtml, evacPng, evacIconSvg, vigLevelsOf, withVigilance, vigAlerts, vigAlert, vigMapAlert, evacText, evacPlace, evacKindOf, EVAC_KINDS, EVAC_LANGS, EVAC_NAMES, shindoView, allIntensities, drawBanner, drawTsunamiMap, coastView, coastLevelsOf, drawInfo, cancelledInfo, bannerBlob, headerOf, watchOf, placesOf, infoLines, infoParts, deptKm, onLand, shortName, drawZonesMap };
+  window.MAlertBanner = { drawShindoMap, maxShindo, drawPicto, setRivers, isFloodMap, isVigilanceMap, drawVigReport, vigilancePdf, pdfFromJpegs, evacHtml, evacPng, evacIconSvg, vigLevelsOf, withVigilance, vigAlerts, vigAlert, vigMapAlert, vigMapPhenomena, evacText, evacPlace, evacKindOf, EVAC_KINDS, EVAC_LANGS, EVAC_NAMES, shindoView, allIntensities, drawBanner, drawTsunamiMap, coastView, coastLevelsOf, drawInfo, drawInfoBandCanvas, cancelledInfo, bannerBlob, headerOf, watchOf, placesOf, infoLines, infoParts, deptKm, onLand, shortName, drawZonesMap };
 })();

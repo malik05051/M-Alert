@@ -14,6 +14,23 @@
     /* Carte des tsunamis : bandeau (alerte sismique précoce) réduit en haut à gauche. */
     body.show-tsunami #banner { left: 1.5vw; top: 2vh; bottom: auto; transform: none; width: 30vw; }
     body.show-tsunami #tsunami, body.show-banner #banner { display: block; }
+    /* Bandeau d'infos autonome en bas de l'écran OBS (hors des cartes et de la mini-carte). */
+    #infoBand { position: fixed; inset: 0; width: 100vw; height: 100vh; display: none; pointer-events: none; z-index: 6; }
+    body.show-infoband #infoBand { display: block; }
+    /* Le bandeau d'infos pousse vers le haut les éléments placés en bas de l'écran. */
+    body.show-infoband:not(.top):not(.show-tsunami) #banner { bottom: calc(var(--ibh, 0px) + 2.5vh); }
+    body.show-infoband #miniMap { bottom: calc(var(--ibh, 0px) + 2.5vh); }
+    body.show-infoband #coastTable { bottom: calc(var(--ibh, 0px) + 4vh); }
+    body.show-infoband #quakeNotes { bottom: calc(var(--ibh, 0px) + 2.5vh); }
+    body.show-infoband.shindo-mini:not(.show-banner) #shindoMap { bottom: calc(var(--ibh, 0px) + 2.5vh); }
+    body.show-infoband.shindo-mini:not(.show-banner) #quakeFinal { top: calc(95vh - var(--ibh, 0px) - .7vw); }
+    body.show-infoband #info { bottom: calc(var(--ibh, 0px) + 2.5vh); }
+    body.show-infoband.cancelling.show-info #info { top: auto; bottom: calc(var(--ibh, 0px) + 3vh); }
+    body.show-infoband.show-missile #missileLower { bottom: calc(var(--ibh, 0px) + 2.5vh); }
+    body.show-infoband.show-missile-card #missileCard .mc-body { bottom: calc(var(--ibh, 0px) + 2vh); }
+    body.show-infoband.show-missile-card #missileCard .mc-time { bottom: calc(var(--ibh, 0px) + 4vh); }
+    body.show-infoband.show-board #coastBoard .cb-body { bottom: calc(var(--ibh, 0px) + 1vh); overflow: hidden; }
+    body.show-infoband.show-board #coastBoard .cb-foot { bottom: calc(var(--ibh, 0px) + 1.2vh); }
     #info { position: fixed; left: 50%; bottom: 3vh; transform: translateX(-50%); width: var(--iw, 36vw); height: auto; display: none; box-shadow: 0 0 24px rgba(0,0,0,.5); }
     body.show-info #info { display: block; }
     body.show-info.show-banner #info { bottom: auto; top: 3vh; }
@@ -217,6 +234,7 @@
   <canvas id="shindoMap"></canvas>
   <canvas id="banner"></canvas>
   <canvas id="info"></canvas>
+  <canvas id="infoBand"></canvas>
   <div id="missileCard">
     <div class="mc-head"><span class="mc-title">Informations de protection civile</span></div>
     <div class="mc-bar"></div>
@@ -237,14 +255,14 @@
   <div id="evac"><div class="evac" id="evacIn"></div></div>
   <div id="redirectAlert" role="alert">M-Alert est en train d'effectuer une redirection. Veuillez patienter.</div>
   <div id="status"></div>
-  <script src="../config.js?v=3.4.0-textehaut2"></script>
-  <script src="../data/departements.js?v=3.4.0-textehaut2"></script>
-  <script src="../data/nc-communes.js?v=3.4.0-textehaut2"></script>
-  <script src="../data/cotes.js?v=3.4.0-textehaut2"></script>
-  <script src="../js/version.js?v=3.4.0-textehaut2"></script>
-  <script src="../js/common.js?v=3.4.0-textehaut2"></script>
-  <script src="../js/sound.js?v=3.4.0-textehaut2"></script>
-  <script src="../js/banner.js?v=3.4.0-textehaut2"></script>
-  <script src="obs.js?v=3.4.0-textehaut2"></script>
+  <script src="../config.js?v=3.5.0"></script>
+  <script src="../data/departements.js?v=3.5.0"></script>
+  <script src="../data/nc-communes.js?v=3.5.0"></script>
+  <script src="../data/cotes.js?v=3.5.0"></script>
+  <script src="../js/version.js?v=3.5.0"></script>
+  <script src="../js/common.js?v=3.5.0"></script>
+  <script src="../js/sound.js?v=3.5.0"></script>
+  <script src="../js/banner.js?v=3.5.0"></script>
+  <script src="obs.js?v=3.5.0"></script>
 </body>
 </html>

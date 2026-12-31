@@ -112,8 +112,9 @@
   // « Aucun risque de tsunami » et « Rapport final » en bas à droite.
   let shindoMode = null;
   let shindoKey = '';
-  let infoState = { show: false, lines: ['', '', '', ''] }; // bandeau d'infos universel (toutes les cartes et mini-cartes)
+  let infoState = { show: false, lines: ['', '', '', ''] }; // bandeau d'infos universel (hors des cartes)
   let manualInfo = null; // OBS : null (selon M-Alert-sender et le script), true affiché, false masqué
+  let infoBandKey = ''; // bandeau d'infos autonome : dernier rendu (taille et textes)
   // Bandeau rouge « Alerte de … » en haut (toutes les alertes) : types choisis et affichage.
   let alertTopState = { show: true, types: null }; // types null : toutes les alertes
   let manualTop = null; // OBS : null (selon M-Alert-sender et le script), true affiché, false masqué
@@ -140,7 +141,8 @@
   let webcamState = null;
   let vig = null; // vigilance Météo-France (cartes et mini-cartes : départements du même phénomène)
   let vigOn = false; // bouton « Afficher la carte de Vigilance » actif dans le sender
-  let vigMap = null; // carte de vigilance choisie dans le sender et affichée : { phenomena, day, comment }
+  let vigMap = null; // carte de vigilance choisie dans le sender : { phenomena, day, comment, custom }
+  let vigCustom = false; // liste de phénomènes choisie à la main (sinon tous ceux du jour)
   let vigStyle = 'mini'; // style d'un phénomène de vigilance seul : 'mini' (standard) ou 'vigilance' (TV)
   let evacState = null;
   /**
@@ -215,8 +217,10 @@
       // masquée, elle ne s'affiche ni en carte plein écran ni en mini-carte (et aucune alerte ne prend
       // le style « VIGILANCE » façon journal télévisé : les alertes météo gardent leur carte d'alerte).
       vigOn = Boolean(vm && vm.show === true);
-      vigMap = vigOn && Array.isArray(vm.phenomena) && vm.phenomena.length
-        ? { phenomena: vm.phenomena.map(Number).filter((id) => id >= 1 && id <= 16), day: [0, 1, 2].includes(Number(vm.day)) ? Number(vm.day) : 0,
+      vigCustom = Boolean(vm && vm.custom === true);
+      vigMap = vigOn && vm
+        ? { phenomena: (Array.isArray(vm.phenomena) ? vm.phenomena : []).map(Number).filter((id) => id >= 1 && id <= 16),
+          day: [0, 1, 2].includes(Number(vm.day)) ? Number(vm.day) : 0,
           comment: typeof vm.comment === 'string' ? vm.comment : '' }
         : null;
       boardCycle = [0, 5, 8, 12].includes(Number(o.coast.cycle)) ? Number(o.coast.cycle) : 8;
@@ -391,6 +395,18 @@
   // seulement quand le bouton « Afficher la carte de Vigilance » est actif. Masquée, les alertes météo
   // gardent leur carte d'alerte standard (sans le style « VIGILANCE » façon journal télévisé).
   const isVigMap = (x) => vigOn && Boolean(x) && (B.isVigilanceMap ? B.isVigilanceMap(x) : (x.vigOnly || (x.category || 'meteo') === 'meteo'));
+  /** Carte de vigilance affichée dans OBS : liste enregistrée, ou tous les phénomènes du jour
+   *  (vigilance + alertes actives) tant que l'utilisateur n'a pas choisi sa liste. */
+  function vigMapShown() {
+    if (!vigOn || !vigMap) return null;
+    let phens = vigMap.phenomena;
+    if (!vigCustom && B.vigMapPhenomena) {
+      const avail = B.vigMapPhenomena(vig, vigMap.day, alerts.filter(wanted));
+      if (avail.length) phens = avail;
+    }
+    if (!phens.length) return null;
+    return { ...vigMap, phenomena: phens };
+  }
   const mapAlert = (a) => (a && !vigOn && B.isVigilanceMap && B.isVigilanceMap(a) ? { ...a, vigStyle: 'mini' } : a);
   // Alerte affichée au style bandeau (et non carte, écran missile ou vidéo) : le bandeau rouge et
   // les sons de l'alerte suivent ce bandeau.
@@ -449,6 +465,36 @@
     B.drawInfo($('info'), info, { width: 670, height: 330 });
     infoUntil = Date.now() + (seconds || hold || 60) * 1000;
     document.body.classList.add('show-info');
+  }
+
+  /**
+   * Bandeau d'infos autonome : calque plein écran transparent, dessiné en bas de l'écran OBS.
+   * Jamais dessiné dans les cartes ni dans la mini-carte ; --ibh (hauteur du bandeau) remonte les
+   * éléments placés en bas (bandeau d'alerte, mini-carte, tableau, notes…).
+   */
+  function renderInfoBand(show) {
+    const el = $('infoBand');
+    if (!el) return;
+    const lines = infoState.lines;
+    const has = show && lines.some((s) => String(s || '').trim());
+    if (!has) {
+      document.body.classList.remove('show-infoband');
+      document.documentElement.style.removeProperty('--ibh');
+      infoBandKey = '';
+      return;
+    }
+    const W = Math.max(1, Math.round(window.innerWidth || 1920));
+    const H = Math.max(1, Math.round(window.innerHeight || 1080));
+    const key = `${W}x${H}:${lines.join('\u0001')}`;
+    if (key !== infoBandKey) {
+      const bandH = B.drawInfoBandCanvas(el, lines, { width: W, height: H });
+      document.body.classList.toggle('show-infoband', bandH > 0);
+      if (bandH > 0) document.documentElement.style.setProperty('--ibh', `${(bandH / H * 100).toFixed(2)}vh`);
+      else document.documentElement.style.removeProperty('--ibh');
+      infoBandKey = key;
+    } else if (!document.body.classList.contains('show-infoband')) {
+      document.body.classList.add('show-infoband');
+    }
   }
 
   const status = (t) => { $('status').textContent = t; };
@@ -572,7 +618,8 @@
     }
     // Le bouton est une action explicite : le son est joué même si « son des alertes » est décoché.
     if (!fondLayer && !bannerLayer && window.MAlertSound) {
-      window.MAlertSound.play({ level: 5, sound: 'redirection' }, { volume: 1, loop: false, file: 'redirection' }).catch(() => {});
+      // Son par défaut « Redirection » (ou « Redirection.mp3 »), réglable dans le sender.
+      window.MAlertSound.play({ level: 5, sound: 'redirection' }, { volume: 1, loop: false }).catch(() => {});
     }
     if (!obsApi || !obsApi.setCurrentScene) return;
     redirectTarget().then((target) => {
@@ -1049,8 +1096,8 @@
     const on = Date.now() % 1050 < 550;
     if (!force && on === mapsOn) return;
     mapsOn = on;
-    if (mapReq) B.drawTsunamiMap($('tsunami'), mapReq.alert, on, { zoom: mapReq.zoom, view: mapReq.view, infoLines: mapReq.infoLines, infoShow: mapReq.infoShow });
-    if (miniReq) B.drawTsunamiMap($('miniMap'), miniReq.alert, on, { width: 960, height: 540, zoom: miniReq.zoom, view: miniReq.view, infoLines: miniReq.infoLines, infoShow: miniReq.infoShow });
+    if (mapReq) B.drawTsunamiMap($('tsunami'), mapReq.alert, on, { zoom: mapReq.zoom, view: mapReq.view, infoShow: false });
+    if (miniReq) B.drawTsunamiMap($('miniMap'), miniReq.alert, on, { width: 960, height: 540, zoom: miniReq.zoom, view: miniReq.view, infoShow: false });
   }
 
   function blinkMissileMap() {
@@ -1095,6 +1142,8 @@
       if (m && k !== drawnKey) { B.drawBanner($('banner'), m, { width: 1600, height: 450, added: add, blinkOn: blink }); drawnKey = k; }
       return;
     }
+    // Bandeau d'infos : calque autonome en bas, quel que soit l'affichage (alerte, carte, mini-carte…).
+    renderInfoBand(infoShow);
     // Carte plein écran : tsunami, ou vagues-submersion / forte houle (automatique, ou à la main).
     // Alerte choisie dans M-Alert-sender, sinon tsunami, puis la plus grave (niveau le plus haut d'une
     // côte : la vigilance orange passe avant les alertes jaunes plus récentes), puis la plus récente.
@@ -1107,8 +1156,10 @@
     // « vig:<phénomène> » : vigilance Météo-France d'un phénomène (même si tous les départements sont verts),
     // choisie dans le sender ; ignorée tant que la carte de Vigilance est masquée. La vue déplacée ou
     // zoomée dans le sender s'applique aussi à la carte pleine.
-    const vigPinned = vigOn && coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4), { style: vigStyle }) : null;
-    const vigMapPinned = vigMap && B.vigMapAlert ? B.vigMapAlert(vig, vigMap.phenomena, vigMap.day, { comment: vigMap.comment }) : null;
+    const vigActiveAlerts = alerts.filter(wanted);
+    const vigPinned = vigOn && coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4), { style: vigStyle, alerts: vigActiveAlerts }) : null;
+    const vigMapCur = vigMapShown();
+    const vigMapPinned = vigMapCur && B.vigMapAlert ? B.vigMapAlert(vig, vigMapCur.phenomena, vigMapCur.day, { comment: vigMapCur.comment, alerts: vigActiveAlerts }) : null;
     const pinnedAny = vigMapPinned || (coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null);
     // Alerte de la carte annulée (fausse alerte) : la carte reste le temps de l'annonce, avec le cadre bleu.
     const voidCoast = cancelOn() && isMap(cancelled.alert) && cancelled.alert.id === coastId && manualMap !== false ? cancelled.alert : null;
@@ -1190,8 +1241,7 @@
     document.body.classList.toggle('coast-alone', Boolean(mapOn && tsu && isCoast(tsu)));
     // Alerte météo complétée par la vigilance Météo-France du même phénomène (tous les départements concernés).
     // Carte de vigilance d'un phénomène : la vue réglée dans le sender (glisser, zoomer) s'applique en plein écran.
-    mapReq = mapOn ? { alert: mapAlert(B.withVigilance(tsu, vig)), zoom: isVigMap(tsu) || tsu.vigOnly ? miniZoom : null, view: isVigMap(tsu) || tsu.vigOnly ? miniView : null,
-      infoLines: infoState.lines, infoShow } : null;
+    mapReq = mapOn ? { alert: mapAlert(B.withVigilance(tsu, vig)), zoom: isVigMap(tsu) || tsu.vigOnly ? miniZoom : null, view: isVigMap(tsu) || tsu.vigOnly ? miniView : null } : null;
     document.body.classList.toggle('show-board', boardOn);
     if (boardOn) renderBoard(boardAlert);
     // Mini-carte et tableau : après la carte plein écran, ou à la main.
@@ -1203,8 +1253,7 @@
     const tableOn = !mapOn && !boardOn && (manualTable === true ? Boolean(tableAlert) : manualTable === false ? false : phase === 2 && Boolean(tableAlert));
     document.body.classList.toggle('show-mini', miniOn);
     document.body.classList.toggle('show-table', tableOn);
-    miniReq = miniOn ? { alert: mapAlert(B.withVigilance(miniAlert, vig)), zoom: miniZoom, view: miniView,
-      infoLines: infoState.lines, infoShow } : null;
+    miniReq = miniOn ? { alert: mapAlert(B.withVigilance(miniAlert, vig)), zoom: miniZoom, view: miniView } : null;
     drawMaps(true);
     if (tableOn) renderCoastTable(tableAlert);
     // Panneau « Alerte sismique précoce » à gauche : séisme en cours, écran réduit (ou tableau), ou à la main.
@@ -1232,9 +1281,9 @@
     if (smode) {
       // Terre verte, puis brune une fois le « Rapport final » affiché (comme la NHK).
       // Redessinée à chaque changement : révision, magnitude, profondeur, épicentre, intensités.
-      const sk = `${mapQuake.id}:${mapQuake.revision || 0}:${mapQuake.updatedAt || ''}:${mapQuake.magnitude}:${mapQuake.depth}:${mapQuake.shindo}:${JSON.stringify(mapQuake.epicenter || null)}:${JSON.stringify(mapQuake.intensities || {})}:${smode === 'mini'}:${JSON.stringify(shindoView)}:${finalOn}:${epicenterOn}:${magnitudeOn}:${JSON.stringify(infoState.lines)}:${infoShow}`;
+      const sk = `${mapQuake.id}:${mapQuake.revision || 0}:${mapQuake.updatedAt || ''}:${mapQuake.magnitude}:${mapQuake.depth}:${mapQuake.shindo}:${JSON.stringify(mapQuake.epicenter || null)}:${JSON.stringify(mapQuake.intensities || {})}:${smode === 'mini'}:${JSON.stringify(shindoView)}:${finalOn}:${epicenterOn}:${magnitudeOn}`;
       if (sk !== shindoKey) {
-        B.drawShindoMap($('shindoMap'), mapQuake, smode === 'mini' ? { width: 1020, height: 750, mini: true, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn, infoLines: infoState.lines, infoShow } : { width: 1920, height: 1080, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn, infoLines: infoState.lines, infoShow });
+        B.drawShindoMap($('shindoMap'), mapQuake, smode === 'mini' ? { width: 1020, height: 750, mini: true, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn, infoShow: false } : { width: 1920, height: 1080, view: shindoView, final: finalOn, epicenter: epicenterOn, magnitude: magnitudeOn, infoShow: false });
         shindoKey = sk;
       }
     }

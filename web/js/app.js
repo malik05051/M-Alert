@@ -168,6 +168,16 @@
   const shownMine = () => (streamer() ? [] : myDepartments());
   document.documentElement.classList.toggle('streamer', streamer());
 
+  /**
+   * Titre d'une notification système : titre de notification mobile s'il est prévu (ex. inondation),
+   * sinon icône, niveau et titre de l'alerte. L'application affiche toujours alertText().title.
+   */
+  function notificationTitle(a) {
+    const mobile = a && typeof a.mobileTitle === 'string' ? a.mobileTitle.trim() : '';
+    if (mobile) return mobile;
+    return `${M.alertKind(a).icon} ${M.alertLevelLabel(a)} — ${alertText(a).title}`;
+  }
+
   function myDepartments() {
     const list = settings.department ? [settings.department] : [];
     for (const d of settings.extra) if (!list.includes(d)) list.push(d);
@@ -306,7 +316,10 @@
       if (!rows.length) return true;
       return rows.some((r) => !r.from || (date >= r.from.slice(0, 10) && date <= (r.to || r.from).slice(0, 10)));
     };
+    const v = vigFor(code, d);
     return alertsFor(code)
+      // Une entrée manuelle/corrigée de vigilance prime sur les alertes météo M-Alert.
+      .filter((a) => !(v && v.manual && (a.category || 'meteo') === 'meteo'))
       .filter((a) => wantsCategory(a) && new Date(a.expiresAt).getTime() > from && sameDay(a))
       .reduce((m, a) => (!m || a.level > m.level ? a : m), null);
   }
@@ -329,7 +342,7 @@
     let html = `<div class="tt-title">${escapeHtml(nom)} (${code})</div>`;
     html += `<div class="tt-row">${day === 2 ? 'Prévision M-Alert' : 'Vigilance'} ${DAY_NAMES[day]} : <b style="color:${VIGILANCE[level].color}">${VIGILANCE[level].name}</b></div>`;
     html += phenRows(vig);
-    if (vig && vig.manual) html += '<div class="tt-row">✎ Corrigé par M-Alert</div>';
+    if (vig && vig.manual && vigilance && vigilance.source !== 'manual') html += '<div class="tt-row">✎ Corrigé par M-Alert</div>';
     for (const a of al) {
       html += `<div class="tt-row" style="margin-top:4px"><span class="tag" style="background:${LEVELS[a.level].color};color:${LEVELS[a.level].text}">${escapeHtml(M.alertLevelName(a))}</span>${escapeHtml(alertText(a).title)}</div>`;
     }
@@ -705,7 +718,7 @@
         const key = `${ph.id}-${ph.level}`;
         const g = (groups[key] = groups[key] || { id: `vig-${key}`, __vig: true, category: 'meteo', phenomenon: ph.id, level: ph.level, departments: [], begin: null, end: null, manual: false });
         g.departments.push(code);
-        if (v.manual) g.manual = true;
+        if (v.manual && vigilance && vigilance.source !== 'manual') g.manual = true;
         for (const s of ph.slots || []) {
           if (s.level < ph.level) continue;
           if (!g.begin || s.begin < g.begin) g.begin = s.begin;
@@ -1819,7 +1832,7 @@
       ? window.MAlertI18n.quakeNotification(alert, { place: quakePlace(alert), local: myQuakeIntensity(alert) }, settings)
       : null;
     systemNotification(
-      quake ? `${prefix}${quake.title}` : `${prefix}${M.alertKind(alert).icon} ${M.alertLevelLabel(alert)} — ${alertText(alert).title}`,
+      quake ? `${prefix}${quake.title}` : `${prefix}${notificationTitle(alert)}`,
       quake ? quake.body : `${M.departmentsLabel(alert.departments, 3)}\n${alertText(alert).description}`,
       {
         tag: alert.id, urgent: alert.level >= 3 || Boolean(alert.mobileAlert), level: alert.level,
@@ -1879,7 +1892,7 @@
     }
     const level = Math.max(...items.map((x) => x.alert.level));
     const test = items.every((x) => x.alert.test) ? '[TEST] ' : '';
-    const lines = items.slice(0, 6).map(({ alert: a }) => `${M.alertKind(a).icon} ${M.alertLevelLabel(a)} — ${alertText(a).title}`);
+    const lines = items.slice(0, 6).map(({ alert: a }) => notificationTitle(a));
     if (items.length > 6) lines.push(`… et ${items.length - 6} autre(s)`);
     systemNotification(`${test}⚠️ ${items.length} alertes en cours${settings.all ? '' : ' dans vos départements'}`, lines.join('\n'), {
       tag: 'malert-catchup', urgent: level >= 3 || items.some((x) => x.alert.mobileAlert), level,
