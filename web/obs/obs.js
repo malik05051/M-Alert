@@ -402,11 +402,11 @@
   const isVigMap = (x) => vigOn && Boolean(x) && (B.isVigilanceMap ? B.isVigilanceMap(x) : (x.vigOnly || (x.category || 'meteo') === 'meteo'));
   /** Carte de vigilance affichée dans OBS : liste enregistrée, ou tous les phénomènes du jour
    *  (vigilance + alertes actives) tant que l'utilisateur n'a pas choisi sa liste. */
-  function vigMapShown() {
+  function vigMapShown(activeAlerts = []) {
     if (!vigOn || !vigMap) return null;
     let phens = vigMap.phenomena;
     if (!vigCustom && B.vigMapPhenomena) {
-      const avail = B.vigMapPhenomena(vig, vigMap.day, alerts.filter(wanted));
+      const avail = B.vigMapPhenomena(vig, vigMap.day, activeAlerts);
       if (avail.length) phens = avail;
     }
     if (!phens.length) return null;
@@ -1184,13 +1184,17 @@
     // « vig:<phénomène> » : vigilance Météo-France d'un phénomène (même si tous les départements sont verts),
     // choisie dans le sender ; ignorée tant que la carte de Vigilance est masquée. La vue déplacée ou
     // zoomée dans le sender s'applique aussi à la carte pleine.
-    const vigActiveAlerts = alerts.filter(wanted);
+    // La carte générale de Vigilance agrège toutes les alertes météo M-Alert actives,
+    // même si elles ne passent pas les filtres d'affichage des alertes OBS.
+    const vigActiveAlerts = alerts.filter((x) => M.isActive(x) && !x.pending && !x.silent && !x.test
+      && (x.category || 'meteo') === 'meteo');
     const vigPinned = vigOn && coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4), { style: vigStyle, alerts: vigActiveAlerts }) : null;
-    const vigMapCur = vigMapShown();
+    const vigMapCur = vigMapShown(vigActiveAlerts);
     const vigMapPinned = vigMapCur && B.vigMapAlert ? B.vigMapAlert(vig, vigMapCur.phenomena, vigMapCur.day, { comment: vigMapCur.comment, alerts: vigActiveAlerts }) : null;
-    // L'alerte explicitement choisie dans le sender passe avant la carte générale de vigilance,
-    // afin que ses niveaux/départements modifiés manuellement soient ceux rendus dans OBS.
-    const pinnedAny = (coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null) || vigMapPinned;
+    const selectedAlert = coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null;
+    // La carte générale garde la fusion Météo-France + alertes M-Alert; le choix du sender reste
+    // disponible séparément pour la mini-carte, avec ses départements et niveaux modifiés à la main.
+    const pinnedAny = vigMapPinned || selectedAlert;
     // Alerte de la carte annulée (fausse alerte) : la carte reste le temps de l'annonce, avec le cadre bleu.
     const voidCoast = cancelOn() && isMap(cancelled.alert) && cancelled.alert.id === coastId && manualMap !== false ? cancelled.alert : null;
     const tsu = manualMap === false ? null : (manualMap === true ? pinnedAny || coastList[0] || lastCoast
@@ -1284,7 +1288,7 @@
     if (boardOn) renderBoard(boardAlert);
     // Mini-carte et tableau : après la carte plein écran, ou à la main.
     const coastAny = tsu || coastList[0] || lastCoast;
-    const miniAlert = pinnedAny || coastAny;
+    const miniAlert = selectedAlert || pinnedAny || coastAny;
     const tableAlert = pinnedMap || (isMap(coastAny) ? coastAny : null);
     // « Afficher » force la mini-carte même sur une carte plein écran ; en Auto, elle suit la phase 2.
     const miniOn = !bannerOn && !boardOn && Boolean(miniAlert)
@@ -1672,6 +1676,19 @@
     vigStyle = q.get('mini') === '1' ? 'mini' : 'vigilance';
     manualMap = q.get('mini') === '1' ? false : null;
     if (q.get('mini') === '1') manualMini = true;
+    // Test E2E : carte générale Météo-France + alerte M-Alert manuelle distincte en mini-carte.
+    if (q.get('manual') === '1') {
+      const now = Date.now();
+      const alert = {
+        id: 'demo-manual', category: 'meteo', phenomenon: 2, level: 3,
+        departments: ['29', '22'], title: 'Pluie-inondation — niveaux saisis manuellement', manual: true,
+        forecastTable: { kind: 'inondation', rows: [{ department: '29', level: 5 }, { department: '22', level: 3 }] },
+        createdAt: new Date(now - 60000).toISOString(), updatedAt: new Date(now).toISOString(), expiresAt: new Date(now + 3600e3).toISOString(),
+      };
+      alerts = [alert]; lastAlert = alert; coastPinned = alert.id;
+      vigMap = { phenomena: [phen], day: 0, comment: '' }; vigCustom = false;
+      manualMap = null; manualMini = true;
+    }
   }
   if (q.get('demo') === 'annulation') announceCancel({ category: 'seisme', title: 'Séisme de magnitude 5.2 — Alpes-Maritimes' });
   if (q.get('demo') === 'info') showInfo({ title: 'Exercice M-Alert', body: 'Un exercice d\'alerte aura lieu demain à 10 h. Aucune action est demandée.' });

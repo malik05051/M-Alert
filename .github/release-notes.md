@@ -12,4 +12,6 @@
 - **🛠️ Incrustation OBS** : la carte de Vigilance reste prioritaire sur les mesures ; la mini-carte et le tableau restent affichés après la carte et les mesures ; le bandeau d'évacuation s'affiche et se masque depuis M-Alert-sender ; la page se recharge automatiquement après une mise à jour, avec des adresses de scripts changées et un rechargement sans cache pour que le tracé côtier soit bien mis à jour dans OBS.
 - **🗺️ Mini-carte OBS** : les vigilances météo en mini-carte utilisent le rendu NHK des départements concernés en France, sans reprendre la grande carte de Vigilance. L’aperçu démo OBS montre maintenant les rendus plein écran et mini-carte.
 - **🛠️ Alertes manuelles dans OBS** : l’alerte sélectionnée dans M-Alert-sender passe avant la carte générale de Vigilance, pour afficher ses départements et niveaux modifiés manuellement.
+- **🗺️ Fusion Vigilance OBS** : la carte générale inclut aussi les alertes météo M-Alert actives, en plus des données de Météo-France. La mini-carte conserve l’alerte sélectionnée et ses niveaux manuels.
+- **🗺️ Mini-carte OBS** : taille et placement ajustés en bas à droite pour laisser visible la légende de la carte plein écran.
 - **🛠️ Alertes** : passer une alerte de Rouge à Orange met à jour son niveau et son tableau des prévisions ; M-Alert affiche le niveau propre à chaque département.
