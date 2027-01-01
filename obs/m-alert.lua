@@ -26,7 +26,7 @@ obs = obslua
 
 local SOURCE_NAME = "M-Alert"
 -- Version de la page (adresse changée à chaque version : OBS ne garde pas l'ancienne en cache).
-local PAGE_VERSION = "3.5.0-4"
+local PAGE_VERSION = "3.5.0-5"
 local DEFAULT_BASE = "https://malik05051.github.io/M-Alert/obs/"
 -- Écran réduit (comme la NHK) : scène où OBS passe pendant une alerte, et sa source de fond.
 local ALERT_SCENE = "M-Alert (alerte)"
@@ -478,34 +478,44 @@ local function apply(st, demo)
   -- Plugin actif (apply est refusé sinon) : la source doit être allumée.
   obs.obs_source_set_enabled(src, true)
   overlay_name = name
-  -- Dans la scène en cours (ajoutée si elle n'y est pas encore), au premier plan. Depuis la scène de
-  -- l'écran réduit : dans la scène d'avant.
+  -- Dans toutes les scènes OBS, pour que la mini-carte reste disponible quand on change de scène.
+  -- L'écran réduit garde sa propre incrustation ; sa scène ne reçoit pas une deuxième source.
   local scene_src = obs.obs_frontend_get_current_scene()
   local in_reduced = false
   if scene_src ~= nil and obs.obs_source_get_name(scene_src) == ALERT_SCENE then
     in_reduced = true
     obs.obs_source_release(scene_src)
-    scene_src = program_scene and obs.obs_get_source_by_name(program_scene) or nil
-  end
-  if scene_src ~= nil then
+    program_scene = program_scene or nested_program_scene()
+  elseif scene_src ~= nil then
     if obs.obs_source_get_name(scene_src) ~= ALERT_SCENE then program_scene = obs.obs_source_get_name(scene_src) end
-    local scene = obs.obs_scene_from_source(scene_src)
-    local item = obs.obs_scene_find_source(scene, name)
-    if item == nil then item = obs.obs_scene_add(scene, src) end
-    if item ~= nil then
-      -- Écran réduit en cours : elle reste masquée dans la scène réduite (sinon, en double).
-      obs.obs_sceneitem_set_visible(item, not in_reduced)
-      obs.obs_sceneitem_set_order(item, obs.OBS_ORDER_MOVE_TOP)
-      if in_reduced then
-        local sn = obs.obs_source_get_name(scene_src)
-        local listed = false
-        for _, n in ipairs(hidden_list) do if n == sn then listed = true end end
-        if not listed then table.insert(hidden_list, sn) end
-      end
-    end
-    obs.script_log(obs.LOG_INFO, "M-Alert : source « " .. name .. " » dans la scène « " .. obs.obs_source_get_name(scene_src) .. " »")
     obs.obs_source_release(scene_src)
   end
+  local scenes = obs.obs_frontend_get_scenes()
+  local scene_count = 0
+  if scenes ~= nil then
+    for _, scene_source in ipairs(scenes) do
+      local scene_name = obs.obs_source_get_name(scene_source)
+      if scene_name ~= ALERT_SCENE then
+        local scene = obs.obs_scene_from_source(scene_source)
+        local item = scene and obs.obs_scene_find_source(scene, name)
+        if item == nil and scene ~= nil then item = obs.obs_scene_add(scene, src) end
+        if item ~= nil then
+          -- En écran réduit, le flux reste masqué dans la scène d'avant pour éviter le doublon.
+          local visible = not (in_reduced and scene_name == program_scene)
+          obs.obs_sceneitem_set_visible(item, visible)
+          obs.obs_sceneitem_set_order(item, obs.OBS_ORDER_MOVE_TOP)
+          scene_count = scene_count + 1
+          if not visible then
+            local listed = false
+            for _, n in ipairs(hidden_list) do if n == scene_name then listed = true end end
+            if not listed then table.insert(hidden_list, scene_name) end
+          end
+        end
+      end
+    end
+    obs.source_list_release(scenes)
+  end
+  obs.script_log(obs.LOG_INFO, "M-Alert : incrustation dans " .. tostring(scene_count) .. " scènes")
   obs.obs_source_release(src)
   if obs.obs_data_get_bool(st, "reduce") then ensure_alert_scene(st, demo) end
   ensure_manual(st, demo)

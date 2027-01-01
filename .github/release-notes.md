@@ -14,4 +14,5 @@
 - **🛠️ Alertes manuelles dans OBS** : l’alerte sélectionnée dans M-Alert-sender passe avant la carte générale de Vigilance, pour afficher ses départements et niveaux modifiés manuellement.
 - **🗺️ Fusion Vigilance OBS** : la carte générale inclut aussi les alertes météo M-Alert actives, en plus des données de Météo-France. La mini-carte conserve l’alerte sélectionnée et ses niveaux manuels.
 - **🗺️ Mini-carte OBS** : taille et placement ajustés en bas à droite pour laisser visible la légende de la carte plein écran.
+- **🎥 Mini-carte OBS** : affichage NHK en bas à droite, avec l’alerte sélectionnée dans M-Alert-sender, dans toutes les scènes OBS quand « Afficher » est activé.
 - **🛠️ Alertes** : passer une alerte de Rouge à Orange met à jour son niveau et son tableau des prévisions ; M-Alert affiche le niveau propre à chaque département.

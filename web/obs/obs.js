@@ -148,7 +148,6 @@
   let vigOn = false; // bouton « Afficher la carte de Vigilance » actif dans le sender
   let vigMap = null; // carte de vigilance choisie dans le sender : { phenomena, day, comment, custom }
   let vigCustom = false; // liste de phénomènes choisie à la main (sinon tous ceux du jour)
-  let vigStyle = 'mini'; // style d'un phénomène de vigilance seul : 'mini' (standard) ou 'vigilance' (TV)
   let evacState = null;
   /**
    * État de l'incrustation envoyé par M-Alert-sender (message « obs », et à la connexion). changed :
@@ -216,7 +215,6 @@
       const v = o.coast.view;
       miniView = v && Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.span > 0 ? { lat: v.lat, lon: v.lon, span: v.span } : null;
       coastPinned = typeof o.coast.alert === 'string' && o.coast.alert ? o.coast.alert : null;
-      vigStyle = o.coast.vigStyle === 'vigilance' ? 'vigilance' : 'mini';
       const vm = o.coast.vig;
       // Carte de vigilance affichée seulement si le bouton « Afficher la carte de Vigilance » est actif :
       // masquée, elle ne s'affiche ni en carte plein écran ni en mini-carte (et aucune alerte ne prend
@@ -1188,7 +1186,7 @@
     // même si elles ne passent pas les filtres d'affichage des alertes OBS.
     const vigActiveAlerts = alerts.filter((x) => M.isActive(x) && !x.pending && !x.silent && !x.test
       && (x.category || 'meteo') === 'meteo');
-    const vigPinned = vigOn && coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4), { style: vigStyle, alerts: vigActiveAlerts }) : null;
+    const vigPinned = vigOn && coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4), { style: 'mini', alerts: vigActiveAlerts }) : null;
     const vigMapCur = vigMapShown(vigActiveAlerts);
     const vigMapPinned = vigMapCur && B.vigMapAlert ? B.vigMapAlert(vig, vigMapCur.phenomena, vigMapCur.day, { comment: vigMapCur.comment, alerts: vigActiveAlerts }) : null;
     const selectedAlert = coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null;
@@ -1291,8 +1289,8 @@
     const miniAlert = selectedAlert || pinnedAny || coastAny;
     const tableAlert = pinnedMap || (isMap(coastAny) ? coastAny : null);
     // « Afficher » force la mini-carte même sur une carte plein écran ; en Auto, elle suit la phase 2.
-    const miniOn = !bannerOn && !boardOn && Boolean(miniAlert)
-      && (manualMini === true || (!mapOn && manualMini !== false && phase === 2));
+    const miniOn = Boolean(miniAlert)
+      && (manualMini === true || (!bannerOn && !boardOn && !mapOn && manualMini !== false && phase === 2));
     const tableOn = !mapOn && !boardOn && (manualTable === true ? Boolean(tableAlert) : manualTable === false ? false : phase === 2 && Boolean(tableAlert));
     document.body.classList.toggle('show-mini', miniOn);
     document.body.classList.toggle('show-table', tableOn);
@@ -1673,7 +1671,6 @@
     coastPinned = `vig:${phen}`;
     // La démo montre le cycle plein écran → mini-carte ; mini=1 ouvre directement la mini-carte NHK.
     vigOn = true;
-    vigStyle = q.get('mini') === '1' ? 'mini' : 'vigilance';
     manualMap = q.get('mini') === '1' ? false : null;
     if (q.get('mini') === '1') manualMini = true;
     // Test E2E : carte générale Météo-France + alerte M-Alert manuelle distincte en mini-carte.
