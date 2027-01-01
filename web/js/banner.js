@@ -714,6 +714,33 @@
     return { dep, ph, slots, cat };
   }
 
+  /**
+   * Tracé côtier coloré, détaché des départements par un double liseré (sombre puis clair) pour
+   * rester lisible même sur un département de la même couleur. items : { lines, color }.
+   */
+  function strokeCoasts(ctx, items, P, width) {
+    const list = items.filter((it) => it.color && it.lines && it.lines.length);
+    if (!list.length) return;
+    const strokeAll = (col, lw) => {
+      ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      for (const { lines } of list) for (const l of lines) {
+        ctx.beginPath();
+        l.forEach(([la, lo], i) => { const [px, py] = P(la, lo); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+        ctx.stroke();
+      }
+    };
+    strokeAll('rgba(0,0,0,0.92)', width + Math.max(1.2, width * 0.9));
+    strokeAll('rgba(255,255,255,0.96)', width + Math.max(0.6, width * 0.45));
+    for (const { lines, color } of list) {
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      for (const l of lines) {
+        ctx.beginPath();
+        l.forEach(([la, lo], i) => { const [px, py] = P(la, lo); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+        ctx.stroke();
+      }
+    }
+  }
+
   /** Nouvelle-Calédonie seule (filtre « Nouvelle-Calédonie ») : île colorée et limites des communes. */
   function drawNC(ctx, x, y, w, h, colorOf, { line = 1, coastColor = null } = {}) {
     const { deps, coasts } = geoData();
@@ -729,10 +756,7 @@
     }
     if (line > 0) { ctx.beginPath(); for (const poly of d.polys) pathPoly(ctx, poly, P); ctx.strokeStyle = '#111'; ctx.lineWidth = line; ctx.stroke(); }
     const col = coastColor ? coastColor('988') : null;
-    if (col) {
-      ctx.strokeStyle = col; ctx.lineWidth = line * 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      for (const l of coasts['988'] || []) { ctx.beginPath(); l.forEach(([la, lo], i) => { const [px, py] = P(la, lo); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.stroke(); }
-    }
+    if (col) strokeCoasts(ctx, [{ lines: coasts['988'] || [], color: col }], P, line * 4);
     return P;
   }
 
@@ -751,12 +775,12 @@
       if (line > 0) { ctx.strokeStyle = '#111'; ctx.lineWidth = line; ctx.stroke(); }
     }
     if (coastColor) {
+      const items = [];
       for (const [code, lines] of Object.entries(coasts)) {
         const col = coastColor(code);
-        if (!col) continue;
-        ctx.strokeStyle = col; ctx.lineWidth = line * 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-        for (const l of lines) { ctx.beginPath(); l.forEach(([la, lo], i) => { const [px, py] = P(la, lo); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.stroke(); }
+        if (col) items.push({ lines, color: col });
       }
+      strokeCoasts(ctx, items, P, line * 4);
     }
     if (rivers) {
       for (const sec of rivers.slice().sort((p, q) => p.level - q.level)) {
@@ -914,10 +938,7 @@
       ctx.beginPath(); for (const poly of deps['988'].polys) pathPoly(ctx, poly, PN);
       ctx.fillStyle = dep('988'); ctx.fill('evenodd'); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.6; ctx.stroke();
       const ncCol = coastColor('988');
-      if (ncCol) {
-        ctx.strokeStyle = ncCol; ctx.lineWidth = 0.9 * 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-        for (const l of coasts['988'] || []) { ctx.beginPath(); l.forEach(([la, lo], i) => { const [px, py] = PN(la, lo); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.stroke(); }
-      }
+      if (ncCol) strokeCoasts(ctx, [{ lines: coasts['988'] || [], color: ncCol }], PN, 0.9 * 4);
     }
     }
     // Décompte et couleurs.
@@ -1458,15 +1479,27 @@
     }
     const strokeCoast = (Pr, onlyNC) => {
       const cw = Math.max(4, W * 0.004);
-      for (const [code, lv] of Object.entries(coastLv)) {
-        if ((code === '988') !== onlyNC) continue;
-        for (const [col, lw] of [['rgba(0,0,0,0.55)', cw + Math.max(2, W * 0.0014)], [vigFill(lv), cw]]) {
-          ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      const entries = Object.entries(coastLv).filter(([code]) => (code === '988') === onlyNC);
+      if (!entries.length) return;
+      const strokeAll = (col, lw) => {
+        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        for (const [code] of entries) {
           for (const line of coasts[code] || []) {
             ctx.beginPath();
             line.forEach(([la, lo], i) => { const [x, y] = Pr(la, lo); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
             ctx.stroke();
           }
+        }
+      };
+      // Double liseré sombre puis clair : le tracé reste détaché des départements de même couleur.
+      strokeAll('rgba(0,0,0,0.92)', cw + Math.max(2.4, W * 0.0018));
+      strokeAll('rgba(255,255,255,0.96)', cw + Math.max(1.2, W * 0.0009));
+      for (const [code, lv] of entries) {
+        ctx.strokeStyle = vigFill(lv); ctx.lineWidth = cw; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        for (const line of coasts[code] || []) {
+          ctx.beginPath();
+          line.forEach(([la, lo], i) => { const [x, y] = Pr(la, lo); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+          ctx.stroke();
         }
       }
     };

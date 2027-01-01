@@ -1716,10 +1716,15 @@
       if (!res.ok) return;
       const html = await res.text();
       // Version des scripts chargés par la page : la changer change l'adresse, donc tout est relu.
-      const assets = (html.match(/<script[^>]+src="[^"]+"/g) || []).join('|');
+      const assetsList = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1]);
+      const assets = assetsList.join('|');
       const sig = `${res.headers.get('etag') || ''}|${res.headers.get('last-modified') || ''}|${html.length}|${assets}`;
-      if (pageSig === null) pageSig = sig;
-      else if (sig !== pageSig && !pageNew) { pageNew = true; pageNewAt = Date.now(); }
+      if (pageSig === null) {
+        pageSig = sig;
+        // Page déjà en cache avec d'anciens scripts : recharger dès que possible.
+        const current = [...document.querySelectorAll('script[src]')].map((s) => s.getAttribute('src'));
+        if (current.some((src) => !assetsList.includes(src))) { pageNew = true; pageNewAt = Date.now(); }
+      } else if (sig !== pageSig && !pageNew) { pageNew = true; pageNewAt = Date.now(); }
     } catch (_) { /* hors ligne : nouvel essai plus tard */ }
   }
   checkPage();
@@ -1728,5 +1733,11 @@
   // passer 30 secondes puis on recharge quand même : le serveur renvoie aussitôt tout l'état.
   const canReload = () => pageNew && !document.getElementById('signalVideo')
     && (idle() || (pageNewAt && Date.now() - pageNewAt >= 30000));
-  setInterval(() => { if (canReload()) location.reload(); }, 10 * 1000);
+  // Rechargement avec une adresse différente : le cache du navigateur d'OBS ne peut pas resservir l'ancienne page.
+  const reloadFresh = () => {
+    const u = new URL(location.href);
+    u.searchParams.set('_r', String(Date.now()));
+    location.replace(u.toString());
+  };
+  setInterval(() => { if (canReload()) reloadFresh(); }, 10 * 1000);
 })();
