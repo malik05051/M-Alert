@@ -132,7 +132,9 @@
     const reducedMotion = () => Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
     // Niveau effectivement affiché pour un département (alerte M-Alert ou vigilance), et sa nature.
+    // Sur la carte Vigicrues, seuls les tronçons sont colorés : les départements restent neutres.
     function displayLevel(code) {
+      if (state.vicMode) return { level: 0, kind: 'vig', alertLevel: 0, blinkOff: false };
       const vigObj = state.vigilance[code] || {};
       const vigLevel = vigObj.level || 0;
       // Une entrée manuelle (vigilance saisie ou corrigée à la main) prime sur les alertes météo
@@ -148,7 +150,7 @@
     }
 
     function styleFor(code) {
-      const vig = state.vigilance[code];
+      const vig = state.vicMode ? null : state.vigilance[code];
       const level = vig ? vig.level : 0;
       const style = {
         fillColor: VIGILANCE[level] ? VIGILANCE[level].color : VIGILANCE[0].color,
@@ -256,8 +258,8 @@
         if (state.ncSelected.has(code)) Object.assign(s, { color: '#22d3ee', weight: 2.5, dashArray: '6 4' });
         else Object.assign(s, { color: '#0b1220', weight: 0.6, dashArray: null });
       }
-      const vig988 = state.vigilance['988'] || {};
-      const lv = vig988.manual ? 0 : state.communeLevels[code];
+      const vig988 = state.vicMode ? {} : state.vigilance['988'] || {};
+      const lv = !state.vicMode && !vig988.manual ? state.communeLevels[code] : 0;
       const vigLevel = vig988.level || 0;
       if (lv && lv >= vigLevel && LEVELS[lv]) s.fillColor = LEVELS[lv].color;
       return s;
@@ -960,11 +962,12 @@
        * options.top : hauteur (px) cachée en haut de la carte, par exemple par le bandeau d'alerte.
        */
       focus(codes, { epicenter, top = 0 } = {}) {
+        const wholeFrance = () => map.flyToBounds(FRANCE_BOUNDS, { duration: 0.8, maxZoom: 8 });
         if (!codes || !codes.length || codes.includes('ALL')) {
           // Toute la France : cadrée sur la carte entière, sans marge pour un bandeau d'alerte
           // (sinon le zoom demandé passerait sous le cadrage « France entière » et la carte
           // resterait dézoomée avec des marges vides après « J'ai compris »).
-          map.flyToBounds(FRANCE_BOUNDS, { duration: 0.8, maxZoom: 8 });
+          wholeFrance();
           return;
         }
         const fly = { duration: 0.8, maxZoom: 8, paddingTopLeft: [20, top + 20], paddingBottomRight: [20, 20] };
@@ -977,7 +980,17 @@
           const e = shown(epicenter.lat, epicenter.lon);
           bounds = bounds ? bounds.extend(e) : L.latLngBounds([e, e]);
         }
-        if (bounds) map.flyToBounds(bounds.pad(0.25), fly);
+        if (!bounds) return;
+        // Jamais plus dézoomé que la France entière : un ensemble de nombreux départements
+        // (France métropolitaine, vigilance, alerte nationale) avec ses marges de cadrage
+        // ferait sinon apparaître la France petite avec des vides autour, comme pour « ALL ».
+        const padded = bounds.pad(0.25);
+        const pad = L.point(20 + 20, (top + 20) + 20);
+        if (map.getBoundsZoom(padded, false, pad) <= map.getBoundsZoom(FRANCE_BOUNDS)) {
+          wholeFrance();
+          return;
+        }
+        map.flyToBounds(padded, fly);
       },
 
       resetView() {

@@ -467,14 +467,14 @@
     const p = day === 2 ? (vig && vig.outlook) || null : vigPeriod(vig) || ((vig && vig.periods) || [])[day] || null;
     if (!id || !p) return null;
     const st = vigDayLevels(vig, day, alerts, new Set([id]));
-    const { levels, depPhenomena } = st;
+    const { levels, depPhenomena, phLevels } = st;
     const list = Object.keys(levels).sort();
     const kind = M && M.alertKind ? M.alertKind({ category: 'meteo', phenomenon: id }).name : `phénomène ${id}`;
     return {
       id: `vig:${id}`, vigilance: true, vigOnly: true, allLevels: true, category: 'meteo', phenomenon: id,
       vigStyle: style === 'vigilance' ? 'vigilance' : 'mini',
       level: list.length ? Math.max(...list.map((c) => levels[c])) : 1,
-      departments: list, depLevels: levels, depPhenomena,
+      departments: list, depLevels: levels, depPhenomena, depPhenLevels: phLevels,
       title: `Vigilance Météo-France — ${kind}`,
       createdAt: p.begin, updatedAt: p.begin, expiresAt: p.end,
     };
@@ -491,11 +491,14 @@
       : p && p.begin ? (M && M.periodDate ? M.periodDate(p, day) : new Date(p.begin).toISOString().slice(0, 10))
         : (M && M.periodDate ? M.periodDate(null, day) : null);
     const levels = {};
+    const phLevels = {};
     const depPhenomena = {};
     const present = new Set();
     const manual = new Set();
     const addPhen = (code, id, lv) => {
       levels[code] = Math.max(levels[code] || 0, lv);
+      const pl = (phLevels[id] = phLevels[id] || {});
+      pl[code] = Math.max(pl[code] || 0, lv);
       const arr = (depPhenomena[code] ||= []);
       if (!arr.includes(id)) arr.push(id);
       present.add(id);
@@ -539,7 +542,7 @@
         : a.departments || [];
       for (const c of codes) add(c, a.level);
     }
-    return { period: p, dayDate, levels, depPhenomena, present };
+    return { period: p, dayDate, levels, phLevels, depPhenomena, present };
   }
 
   /** Phénomènes présents (vigilance + alertes actives) d'un jour pour la carte de Vigilance. */
@@ -565,14 +568,14 @@
     const periodBegin = p ? p.begin : (vig.updatedAt || new Date().toISOString());
     const periodEnd = p ? p.end : periodBegin;
     const st = vigDayLevels(vig, day, opts.alerts || [], new Set(ids));
-    const { levels, depPhenomena } = st;
+    const { levels, depPhenomena, phLevels } = st;
     const list = Object.keys(levels).sort();
     const kind = ids.map((id) => (M && M.alertKind ? M.alertKind({ category: 'meteo', phenomenon: id }).name : `phénomène ${id}`));
     return {
       id: `vig:${ids.join(',')}`, vigilance: true, vigOnly: true, allLevels: true, category: 'meteo',
       phenomenon: ids[0], phenomena: ids, day, outlook: day === 2,
       level: list.length ? Math.max(...list.map((c) => levels[c])) : 1,
-      departments: list, depLevels: levels, depPhenomena,
+      departments: list, depLevels: levels, depPhenomena, depPhenLevels: phLevels,
       title: `Vigilance ${day === 2 ? 'M-Alert' : 'Météo-France'} — ${kind.join(', ')}`,
       comment: opts.comment || null,
       createdAt: periodBegin, updatedAt: periodBegin, expiresAt: periodEnd, begin: periodBegin, end: periodEnd,
@@ -712,8 +715,8 @@
   }
 
   /** Nouvelle-Calédonie seule (filtre « Nouvelle-Calédonie ») : île colorée et limites des communes. */
-  function drawNC(ctx, x, y, w, h, colorOf, { line = 1 } = {}) {
-    const { deps } = geoData();
+  function drawNC(ctx, x, y, w, h, colorOf, { line = 1, coastColor = null } = {}) {
+    const { deps, coasts } = geoData();
     const d = deps['988'];
     if (!d) return null;
     const P = projector([-22.9, -19.5, 163.4, 168.3], x, y, w, h);
@@ -725,11 +728,16 @@
       for (const f of ncC) for (const poly of f.geometry.coordinates) { ctx.beginPath(); poly[0].forEach(([lo, la], i) => { const [px, py] = P(la, lo); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.closePath(); ctx.stroke(); }
     }
     if (line > 0) { ctx.beginPath(); for (const poly of d.polys) pathPoly(ctx, poly, P); ctx.strokeStyle = '#111'; ctx.lineWidth = line; ctx.stroke(); }
+    const col = coastColor ? coastColor('988') : null;
+    if (col) {
+      ctx.strokeStyle = col; ctx.lineWidth = line * 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      for (const l of coasts['988'] || []) { ctx.beginPath(); l.forEach(([la, lo], i) => { const [px, py] = P(la, lo); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.stroke(); }
+    }
     return P;
   }
 
   function drawFrance(ctx, x, y, w, h, colorOf, { line = 1, coastColor = null, rivers = null, zone = 'all' } = {}) {
-    if (zone === 'nc') return drawNC(ctx, x, y, w, h, colorOf, { line });
+    if (zone === 'nc') return drawNC(ctx, x, y, w, h, colorOf, { line, coastColor });
     const { deps, coasts } = geoData();
     const P = projector(METRO_BOX, x, y, w, h);
     // PDF vectoriel : points des petites cartes trop proches pour se voir sautés (fichier plus léger).
@@ -883,10 +891,15 @@
     txt(`Émise le ${o.issued}`, 80, 196, 18);
     txt(o.dayTitle || o.dayLabel, 80, 240, 20, 700, BLUE);
     if (fl.label || zone === 'nc') txt(`Filtre : ${[fl.label, zone === 'nc' ? 'Nouvelle-Calédonie' : ''].filter(Boolean).join(' · ')}`, 80, 216, 14, 700, '#555', 'left', 560);
-    // Grande carte, encart de la petite couronne au-dessus.
+    // Grande carte, encart de la petite couronne au-dessus. Vagues-submersion (et forte houle en
+    // Nouvelle-Calédonie) : tracé le long des côtes, à la couleur du niveau, comme sur la petite carte.
     const dep = (c) => vigFill(big[c] || 1);
-    drawFrance(ctx, 120, 280, 400, 390, dep, { line: 0.9, zone });
-    const { deps } = geoData();
+    const coastIds = fPh ? [Number(fPh[1])].filter((id) => id === 9 || id === 16) : (fCat ? [] : [9, 16]);
+    const coastLv = {};
+    for (const id of coastIds) for (const [c, lv] of Object.entries(L.ph[id] || {})) if (lv >= 2) coastLv[c] = Math.max(coastLv[c] || 0, lv);
+    const { deps, coasts } = geoData();
+    const coastColor = (c) => (coastLv[c] && (coasts[c] || []).length ? vigFill(coastLv[c]) : null);
+    drawFrance(ctx, 120, 280, 400, 390, dep, { line: 0.9, zone, coastColor });
     if (zone !== 'nc') {
     txt('Paris - Petite couronne', 256, 261, 13, 400, '#000', 'center');
     ctx.fillStyle = '#fff'; ctx.fillRect(230, 265, 53, 53);
@@ -900,6 +913,11 @@
       const PN = projector([-22.9, -19.5, 163.4, 168.3], 86, 602, 100, 62);
       ctx.beginPath(); for (const poly of deps['988'].polys) pathPoly(ctx, poly, PN);
       ctx.fillStyle = dep('988'); ctx.fill('evenodd'); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.6; ctx.stroke();
+      const ncCol = coastColor('988');
+      if (ncCol) {
+        ctx.strokeStyle = ncCol; ctx.lineWidth = 0.9 * 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        for (const l of coasts['988'] || []) { ctx.beginPath(); l.forEach(([la, lo], i) => { const [px, py] = PN(la, lo); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.stroke(); }
+      }
     }
     }
     // Décompte et couleurs.
@@ -1227,6 +1245,32 @@
   }
 
   /**
+   * Heure de la dernière modification de la Vigilance M-Alert : vigilance Météo-France (ou
+   * corrections manuelles), prévision M-Alert d'après-demain et alertes M-Alert affichées dans le
+   * rapport (créées ou modifiées, ex. une alerte vagues-submersion).
+   */
+  function vigModifiedAt(vig, alerts, days) {
+    const times = [];
+    const add = (v) => { const t = Date.parse(v); if (Number.isFinite(t)) times.push(t); };
+    if (vig) {
+      add(vig.updatedAt);
+      for (const p of vig.periods || []) add(p.updatedAt);
+      if (vig.outlook) add(vig.outlook.updatedAt);
+    }
+    for (const a of alerts || []) {
+      if (!a || a.test || a.pending || a.cancelledAt) continue;
+      const from = Date.parse(a.createdAt);
+      const to = a.noEnd ? Infinity : Date.parse(a.expiresAt);
+      if (!Number.isFinite(from) || !days.some(([d0, d1]) => from < d1 && to > d0)) continue;
+      const rows = a.forecastTable && Array.isArray(a.forecastTable.rows) ? a.forecastTable.rows : null;
+      const level = rows ? Math.max(0, ...rows.map((r) => Number(r && r.level) || 0)) : Number(a.level) || 0;
+      if (level < 2) continue;
+      add(a.updatedAt || a.createdAt);
+    }
+    return times.length ? Math.max(...times) : Date.now();
+  }
+
+  /**
    * Rapport PDF de la vigilance M-Alert : aujourd'hui, demain (et après-demain si la prévision M-Alert
    * existe). vig : vigilance diffusée (periods, outlook, updatedAt) ; alerts : alertes en cours ;
    * rivers : tracés Vigicrues (facultatif). Renvoie un Blob PDF.
@@ -1234,12 +1278,16 @@
   async function vigilancePdf({ vig, alerts, rivers = null, filter = null }) {
     const tz = 'Europe/Paris';
     const fmt = (d, opt) => new Date(d).toLocaleString('fr-FR', { timeZone: tz, ...opt });
-    const issued = fmt(vig && vig.updatedAt ? vig.updatedAt : Date.now(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(':', 'h');
     const pages = [];
     const periods = ((vig && vig.periods) || []).slice(0, 2);
     const names = ['Aujourd\'hui', 'Demain', 'Après-demain'];
     const list = periods.map((p, i) => ({ p, i }));
     if (vig && vig.outlook) list.push({ p: vig.outlook, i: 2, outlook: true });
+    const days = list.map(({ p }) => {
+      const start = p.begin ? Date.parse(p.begin) : Date.parse(`${p.date}T00:00:00+01:00`);
+      return [start, p.end ? Date.parse(p.end) : start + 86400000];
+    });
+    const issued = fmt(vigModifiedAt(vig, alerts, days), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(':', 'h');
     for (const { p, i, outlook } of list) {
       const start = p.begin ? Date.parse(p.begin) : Date.parse(`${p.date}T00:00:00+01:00`);
       const end = p.end ? Date.parse(p.end) : start + 86400000;
@@ -1376,7 +1424,7 @@
     // Les quatre champs gardent une fonction fixe : nom, travail, titre rouge, description.
     // Ne pas supprimer les champs vides ici, sinon le titre prendrait la place du nom.
     const info = infoBandLines(infoLines != null ? infoLines : alert.infoLines);
-    const { deps } = geoData();
+    const { deps, coasts } = geoData();
     const { box, rect, levels } = vigFrameBox(alert, { width, height, zoom, view });
     const { panelW } = rect;
     const P = projector(box, rect.x, rect.y, rect.w, rect.h);
@@ -1399,6 +1447,30 @@
       for (const poly of deps[code].polys) pathPoly(ctx, poly, P);
       ctx.stroke();
     }
+    // Vagues-submersion / forte houle : tracé le long de la côte, à la couleur du niveau du
+    // phénomène (comme sur la carte Vigicrues et les alertes), par-dessus les départements.
+    const phLv = alert.depPhenLevels || {};
+    const coastLv = {};
+    for (const id of [9, 16]) {
+      for (const [code, lv] of Object.entries(phLv[id] || {})) {
+        if (Number(lv) >= 2 && (coasts[code] || []).length) coastLv[code] = Math.max(coastLv[code] || 0, Number(lv));
+      }
+    }
+    const strokeCoast = (Pr, onlyNC) => {
+      const cw = Math.max(4, W * 0.004);
+      for (const [code, lv] of Object.entries(coastLv)) {
+        if ((code === '988') !== onlyNC) continue;
+        for (const [col, lw] of [['rgba(0,0,0,0.55)', cw + Math.max(2, W * 0.0014)], [vigFill(lv), cw]]) {
+          ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+          for (const line of coasts[code] || []) {
+            ctx.beginPath();
+            line.forEach(([la, lo], i) => { const [x, y] = Pr(la, lo); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+            ctx.stroke();
+          }
+        }
+      }
+    };
+    strokeCoast(P, false);
     // Comme sur les cartes de télévision : le pictogramme est posé directement sur chaque
     // département concerné, et non dans le panneau de titre. Si plusieurs phénomènes touchent le
     // même département, leurs pictogrammes sont rapprochés autour de son centre.
@@ -1449,6 +1521,7 @@
       for (const poly of deps['988'].polys) pathPoly(ctx, poly, PN);
       ctx.fillStyle = fillOf('988'); ctx.fill('evenodd');
       ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = Math.max(1, W * 0.001); ctx.stroke();
+      strokeCoast(PN, true);
       const ncIds = alert.depPhenomena && Array.isArray(alert.depPhenomena['988'])
         ? [...new Set(alert.depPhenomena['988'].map(Number))]
         : (Number(levels['988']) >= 2 ? phenIds : []);
