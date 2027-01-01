@@ -6,6 +6,8 @@
   const { PHENOMENA, VIGILANCE, LEVELS, escapeHtml } = M;
   const native = window.malertNative || null; // présent dans l'application de bureau (Electron)
   const $ = (id) => document.getElementById(id);
+  // Symbole non coloré du niveau en mode daltonien (● ▲ ◆ ■ ★), sinon rien.
+  const cue = (lv) => (M.colorblind() && Number(lv) > 0 ? `${M.levelGlyph(lv)} ` : '');
 
   // ---------- Réglages ----------
 
@@ -45,9 +47,11 @@
     streamer: false, // mode streamer : mon département n'apparaît nulle part à l'écran
     geoloc: false, // position de l'appareil pour les alertes géolocalisées (zone dessinée dans le sender)
     serverUrl: (window.MALERT_CONFIG && window.MALERT_CONFIG.serverUrl) || 'http://localhost:8080',
+    colorblind: false, // mode daltonien : palette Okabe-Ito et symboles de niveau
   };
   let settings = { ...DEFAULTS, ...M.storage.get('malert.settings', {}) };
   M.setIntensityScale(settings.intensityScale);
+  M.setColorblind(settings.colorblind);
   // Incendie, ancien phénomène météo devenu une catégorie : désactivé avant, il le reste.
   if ((settings.phenomenaOff || []).map(Number).includes(M.FIRE_PHENOMENON)) {
     settings.phenomenaOff = settings.phenomenaOff.filter((p) => Number(p) !== M.FIRE_PHENOMENON);
@@ -56,7 +60,7 @@
   }
   // Phénomènes météo proposés (l'incendie est une catégorie).
   const METEO_PHENOMENA = Object.entries(PHENOMENA).filter(([id]) => Number(id) !== M.FIRE_PHENOMENON);
-  const saveSettings = () => { M.setIntensityScale(settings.intensityScale); M.storage.set('malert.settings', settings); };
+  const saveSettings = () => { M.setIntensityScale(settings.intensityScale); M.setColorblind(settings.colorblind); M.storage.set('malert.settings', settings); };
   window.MAlertSound.configure(settings.sounds);
   // Sons par défaut choisis dans M-Alert-sender (gardés pour démarrer hors ligne).
   window.MAlertSound.setDefaults(M.storage.get('malert.soundDefaults', {}));
@@ -300,6 +304,18 @@
     return alerts.filter((a) => a.departments.includes('ALL') || a.departments.includes(code));
   }
 
+  /**
+   * Niveau d'une alerte pour un département un jour donné : la ligne du tableau des prévisions
+   * (vent, tempête, submersion, pluie-inondation) si elle existe, sinon le niveau de l'alerte.
+   */
+  function alertLevelFor(a, code, d) {
+    const rows = a.forecastTable && Array.isArray(a.forecastTable.rows) ? a.forecastTable.rows.filter((r) => r.department === code) : [];
+    if (!rows.length) return a.level;
+    const date = M.periodDate(periodData(d), d);
+    const dayRows = rows.filter((r) => !r.from || (date >= r.from.slice(0, 10) && date <= (r.to || r.from).slice(0, 10)));
+    return dayRows.length ? Math.max(...dayRows.map((r) => Number(r.level) || 0)) : a.level;
+  }
+
   /** Alerte M-Alert de plus haut niveau pour un département, aujourd'hui (0) ou demain (1). */
   function topAlertFor(code, d) {
     let from = Date.now();
@@ -321,17 +337,18 @@
       // Une entrée manuelle/corrigée de vigilance prime sur les alertes météo M-Alert.
       .filter((a) => !(v && v.manual && (a.category || 'meteo') === 'meteo'))
       .filter((a) => wantsCategory(a) && new Date(a.expiresAt).getTime() > from && sameDay(a))
-      .reduce((m, a) => (!m || a.level > m.level ? a : m), null);
+      .map((a) => ({ alert: a, level: alertLevelFor(a, code, d) }))
+      .reduce((m, x) => (!m || x.level > m.level ? x : m), null);
   }
 
   function phenRows(vig) {
     if (!vig || !vig.phenomena || !vig.phenomena.length) return '';
     const rows = vig.phenomena.map((p) => {
       const ph = PHENOMENA[p.id] || PHENOMENA[0];
-      return `<div class="tt-row"><span class="sw" style="width:9px;height:9px;border-radius:2px;background:${VIGILANCE[p.level].color}"></span>${ph.icon} ${escapeHtml(ph.name)}${p.infra ? ' <small>(une partie du département)</small>' : ''}${escapeHtml(outlookValue(p))}</div>`;
+      return `<div class="tt-row"><span class="sw" style="width:9px;height:9px;border-radius:2px;background:${VIGILANCE[p.level].color}"></span>${cue(p.level)}${ph.icon} ${escapeHtml(ph.name)}${p.infra ? ' <small>(une partie du département)</small>' : ''}${escapeHtml(outlookValue(p))}</div>`;
     }).join('');
     // Vigilance infra-départementale de Météo-France : zones du département les plus touchées.
-    const zones = (vig.zones || []).filter((z) => z.level >= 2).map((z) => `<div class="tt-row" style="padding-left:12px"><span class="sw" style="width:9px;height:9px;border-radius:2px;background:${VIGILANCE[z.level].color}"></span>${escapeHtml(z.name)} : ${z.phenomena.map((x) => (PHENOMENA[x.id] || PHENOMENA[0]).icon).join(' ')}</div>`).join('');
+    const zones = (vig.zones || []).filter((z) => z.level >= 2).map((z) => `<div class="tt-row" style="padding-left:12px"><span class="sw" style="width:9px;height:9px;border-radius:2px;background:${VIGILANCE[z.level].color}"></span>${cue(z.level)}${escapeHtml(z.name)} : ${z.phenomena.map((x) => (PHENOMENA[x.id] || PHENOMENA[0]).icon).join(' ')}</div>`).join('');
     return rows + (zones ? `<div class="tt-row" style="margin-top:3px;opacity:.8">Zones du département :</div>${zones}` : '');
   }
 
@@ -340,11 +357,12 @@
     const level = vig ? vig.level : 0;
     const al = alertsFor(code);
     let html = `<div class="tt-title">${escapeHtml(nom)} (${code})</div>`;
-    html += `<div class="tt-row">${day === 2 ? 'Prévision M-Alert' : 'Vigilance'} ${DAY_NAMES[day]} : <b style="color:${VIGILANCE[level].color}">${VIGILANCE[level].name}</b></div>`;
+    html += `<div class="tt-row">${day === 2 ? 'Prévision M-Alert' : 'Vigilance'} ${DAY_NAMES[day]} : <b style="color:${VIGILANCE[level].color}">${cue(level)}${VIGILANCE[level].name}</b></div>`;
     html += phenRows(vig);
     if (vig && vig.manual && vigilance && vigilance.source !== 'manual') html += '<div class="tt-row">✎ Corrigé par M-Alert</div>';
     for (const a of al) {
-      html += `<div class="tt-row" style="margin-top:4px"><span class="tag" style="background:${LEVELS[a.level].color};color:${LEVELS[a.level].text}">${escapeHtml(M.alertLevelName(a))}</span>${escapeHtml(alertText(a).title)}</div>`;
+      const lv = alertLevelFor(a, code, day);
+      html += `<div class="tt-row" style="margin-top:4px"><span class="tag" style="background:${LEVELS[lv].color};color:${LEVELS[lv].text}">${escapeHtml(cue(lv) + M.alertLevelName({ ...a, level: lv }))}</span>${escapeHtml(alertText(a).title)}</div>`;
     }
     return html;
   }
@@ -505,18 +523,19 @@
       // Après-demain pas encore calculé (serveur qui redémarre) : en attente.
       if (d === 2 && !(vigilance && vigilance.outlook)) return `<div class="vig-pill lvl-0"><small>${label}</small>En attente</div>`;
       const l = vig ? vig.level : 0;
-      const a = topAlertFor(code, d);
-      if (a && a.level >= 2 && a.level > l) {
-        const lv = LEVELS[a.level];
-        return `<div class="vig-pill" style="background:${lv.color};color:${lv.text}"><small>${label} · M-Alert</small>${escapeHtml(M.alertLevelName(a))}</div>`;
+      const top = topAlertFor(code, d);
+      const a = top && top.alert;
+      if (a && top.level >= 2 && top.level > l) {
+        const lv = LEVELS[top.level];
+        return `<div class="vig-pill" style="background:${lv.color};color:${lv.text}"><small>${label} · M-Alert</small>${escapeHtml(cue(top.level) + M.alertLevelName({ ...a, level: top.level }))}</div>`;
       }
-      return `<div class="vig-pill lvl-${l}"><small>${label}</small>${VIGILANCE[l].name}</div>`;
+      return `<div class="vig-pill lvl-${l}"><small>${label}</small>${cue(l)}${VIGILANCE[l].name}</div>`;
     };
     const shown = [today, tomorrow, after][day];
     const phen = shown && shown.phenomena.length
       ? `<ul class="phen-list">${shown.phenomena.map((p) => {
         const ph = PHENOMENA[p.id] || PHENOMENA[0];
-        return `<li><span class="sw" style="background:${VIGILANCE[p.level].color}"></span>${ph.icon} ${escapeHtml(ph.name)} — ${VIGILANCE[p.level].name.toLowerCase()}${escapeHtml(outlookValue(p))}</li>`;
+        return `<li><span class="sw" style="background:${VIGILANCE[p.level].color}"></span>${cue(p.level)}${ph.icon} ${escapeHtml(ph.name)} — ${VIGILANCE[p.level].name.toLowerCase()}${escapeHtml(outlookValue(p))}</li>`;
       }).join('')}</ul>`
       : '';
     const outlookNote = day === 2
@@ -637,7 +656,7 @@
     const lv = LEVELS[a.level];
     const ph = M.alertKind(a);
     return `<div class="alert-item ${isMine(a) && !streamer() ? 'mine' : ''}" data-alert="${a.id}" style="border-left-color:${lv.color}">
-      <div class="t"><span class="tag" style="background:${lv.color};color:${lv.text}">${escapeHtml(M.alertLevelName(a))}</span>${a.test ? '<span class="tag" style="background:#6d28d9;color:#fff">TEST</span>' : ''}${escapeHtml(alertText(a).title)}</div>
+      <div class="t"><span class="tag" style="background:${lv.color};color:${lv.text}">${escapeHtml(cue(a.level) + M.alertLevelName(a))}</span>${a.test ? '<span class="tag" style="background:#6d28d9;color:#fff">TEST</span>' : ''}${escapeHtml(alertText(a).title)}</div>
       <div class="m">${ph.icon} ${escapeHtml(ph.name)}${M.quakeMethodTag(a, 'quake-method m-method')}${M.quakeSummary(a) ? ` · ${escapeHtml(M.quakeSummary(a))}` : ''}${M.tornadoSummary(a) ? ` · ${escapeHtml(M.tornadoSummary(a))}` : ''}${M.fireSummary(a) ? ` · ${escapeHtml(M.fireSummary(a))}` : ''}${M.pollutionSummary(a) ? ` · ${escapeHtml(M.pollutionSummary(a))}` : ''}${M.tsunamiSummary(a) ? ` · ${escapeHtml(M.tsunamiSummary(a))}` : ''} · ${escapeHtml(M.departmentsLabel(a.departments, 3))}</div>
       <div class="m">${M.relativeTime(a.createdAt)}${a.updatedAt ? ` · modifiée ${M.relativeTime(a.updatedAt)}` : ''} · ${M.untilText(a, { short: true })}${M.sourceShort(a) ? ` · ${escapeHtml(M.sourceShort(a))}` : ''}</div>
       ${mf && mf.length ? `<div class="m mf-line">${mfHtml(mf)}</div>` : ''}
@@ -675,7 +694,7 @@
     return `🇫🇷 Météo-France : ${[...mf].sort((x, y) => y.level - x.level).map((v) => {
       const c = VIGILANCE[v.level];
       const ph = PHENOMENA[v.phenomenon] || PHENOMENA[0];
-      return `<span class="tag" style="background:${c.color};color:${LEVELS[v.level].text}" title="Vigilance Météo-France">${escapeHtml(c.name)}</span>${escapeHtml(ph.name)} · ${escapeHtml(M.departmentsLabel(v.departments, 3))}`;
+      return `<span class="tag" style="background:${c.color};color:${c.text}" title="Vigilance Météo-France">${escapeHtml(cue(v.level) + c.name)}</span>${escapeHtml(ph.name)} · ${escapeHtml(M.departmentsLabel(v.departments, 3))}`;
     }).join(' · ')}`;
   }
 
@@ -734,7 +753,7 @@
     const ph = PHENOMENA[g.phenomenon] || PHENOMENA[0];
     const when = g.begin && new Date(g.begin) > Date.now() ? `de ${M.formatTime(g.begin)} à ${M.formatTime(g.end)}` : `jusqu'à ${M.formatTime(g.end)}`;
     return `<div class="alert-item vig-item ${isMine(g) && !streamer() ? 'mine' : ''}" data-vig="${g.id}" style="border-left-color:${v.color}">
-      <div class="t"><span class="tag" style="background:${v.color};color:${LEVELS[g.level].text}" title="Vigilance Météo-France">${escapeHtml(v.name)}</span>${ph.icon} ${escapeHtml(ph.name)}</div>
+      <div class="t"><span class="tag" style="background:${v.color};color:${v.text}" title="Vigilance Météo-France">${escapeHtml(cue(g.level) + v.name)}</span>${ph.icon} ${escapeHtml(ph.name)}</div>
       <div class="m">🇫🇷 Météo-France${g.manual ? ' (corrigée par M-Alert)' : ''} · ${escapeHtml(M.departmentsLabel(g.departments, 3))}</div>
       <div class="m">${escapeHtml(when)}</div>
     </div>`;
@@ -971,8 +990,8 @@
       ? `De ${M.formatDateTime(g.begin)} à ${M.formatTime(g.end)}`
       : `Jusqu'au ${M.formatDateTime(g.end)}`;
     const n = {
-      id: g.id || `vig-${g.key}`, __vig: true, color: v.color, textColor: LEVELS[g.level].text,
-      levelText: `Vigilance ${v.name.toLowerCase()}`, phen: `${ph.icon} ${ph.name}`,
+      id: g.id || `vig-${g.key}`, __vig: true, color: v.color, textColor: v.text,
+      levelText: `${cue(g.level)}Vigilance ${v.name.toLowerCase()}`, phen: `${ph.icon} ${ph.name}`,
       title: `Vigilance ${v.name.toLowerCase()} ${ph.name.toLowerCase()} — Météo-France`,
       departments: g.departments, createdAt: (vigilance && vigilance.updatedAt) || new Date().toISOString(),
       body: `${when}.${g.manual ? ' Vigilance corrigée par M-Alert.' : ''}${p && p.text ? `\n\n${p.text}` : ''}`,
@@ -1247,7 +1266,7 @@
     for (const [level, name] of FORECAST_GROUPS) {
       const group = rows.filter((r) => r.level === level).sort((a, b) => strength(b) - strength(a));
       if (!group.length) continue;
-      html.push(`<div class="tsu-head fc-l${level}">${name}</div>`);
+      html.push(`<div class="tsu-head fc-l${level}">${cue(level)}${name}</div>`);
       for (const r of group) {
         // Jour affiché quand il change par rapport au début (dans le fuseau choisi).
         const dayOf = (x) => (x ? M.forecastTime(x, t.tz || 'Europe/Paris').date : '');
@@ -1313,7 +1332,7 @@
     for (const [level, name] of TSUNAMI_GROUPS) {
       const group = rows.filter((r) => r.level === level);
       if (!group.length) continue;
-      html.push(`<div class="tsu-head tsu-l${level}">${name}</div>`);
+      html.push(`<div class="tsu-head tsu-l${level}">${cue(level)}${name}</div>`);
       for (const r of group) {
         // Heure corrigée par les marégraphes (arrivée mesurée, ou temps de trajet recalé).
         const fix = alert.hideMeasures ? null : M.arrivalFix(sealevel, alert, r.department);
@@ -1379,7 +1398,7 @@
     ov.className = `alert-overlay lvl-${alert.level} compact`;
     ov.style.setProperty('--c', lv.color);
     ov.style.setProperty('--ct', lv.text);
-    $('ovLevel').textContent = M.alertLevelLabel(alert);
+    $('ovLevel').textContent = cue(alert.level) + M.alertLevelLabel(alert);
     // Séisme : étiquette PLUM juste après « Tremblement de terre ».
     $('ovPhen').innerHTML = `${escapeHtml(`${ph.icon} ${ph.name}`)}${M.quakeMethodTag(alert, 'alert-method')}`;
     $('ovTest').classList.toggle('hidden', !alert.test);
@@ -2498,6 +2517,7 @@
     $('setPush').checked = settings.push;
     $('setNotices').checked = settings.notices !== false;
     $('setTiles').checked = settings.tiles;
+    $('setColorblind').checked = Boolean(settings.colorblind);
     $('setStreamer').checked = streamer();
     $('setGeoloc').checked = Boolean(settings.geoloc);
     $('setIntensity').checked = settings.intensityMap !== false;
@@ -2576,6 +2596,7 @@
       push: $('setPush').checked,
       notices: $('setNotices').checked,
       tiles: $('setTiles').checked,
+      colorblind: $('setColorblind').checked,
       streamer: $('setStreamer').checked,
       geoloc: native ? false : $('setGeoloc').checked,
       city: native ? cityFromInput() : settings.city || null,
@@ -2636,6 +2657,7 @@
   });
 
   function onSettingsChanged(serverChanged) {
+    M.setColorblind(settings.colorblind);
     document.documentElement.classList.toggle('streamer', streamer());
     if (!streamer() && settings.department) map.focus(myDepartments());
     window.MAlertSound.configure(settings.sounds);

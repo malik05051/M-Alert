@@ -35,6 +35,11 @@
   const M = window.MAlert;
   const B = window.MAlertBanner;
   const q = new URLSearchParams(location.search);
+  // Mode daltonien : paramètre d'adresse (colorblind=1 ou 0), sinon réglage enregistré par l'application.
+  if (q.get('colorblind') === '1') M.setColorblind(true, false);
+  else if (q.get('colorblind') === '0') M.setColorblind(false, false);
+  const cb = () => Boolean(M.colorblind && M.colorblind());
+  const cue = (lv) => (cb() && Number(lv) > 0 ? `${M.levelGlyph(lv)} ` : '');
   const server = M.normalizeServerUrl(q.get('server') || (window.MALERT_CONFIG || {}).serverUrl || '');
   // Sons envoyés depuis M-Alert-sender (.mp3) : lus sur ce serveur.
   if (window.MAlertSound && window.MAlertSound.setServer) window.MAlertSound.setServer(server);
@@ -777,8 +782,21 @@
   let tableKey = '';
   let tablePage = 0;
   let tableUntil = 0;
-  const TSU_LEVELS = { 5: ['Avertissement majeur', '#d500f9', '#fff'], 4: ['Avertissement', '#e60012', '#fff'], 2: ['Avis de tsunami', '#f2d500', '#111'] };
-  const SURGE_LEVELS = { 5: ['Vigilance majeure', '#e040fb', '#fff'], 4: ['Vigilance rouge', '#e60012', '#fff'], 3: ['Vigilance orange', '#ff8c00', '#111'], 2: ['Vigilance jaune', '#f2d500', '#111'] };
+  const TSU_COLORS_BASE = { 5: ['Avertissement majeur', '#d500f9', '#fff'], 4: ['Avertissement', '#e60012', '#fff'], 2: ['Avis de tsunami', '#f2d500', '#111'] };
+  const SURGE_COLORS_BASE = { 5: ['Vigilance majeure', '#e040fb', '#fff'], 4: ['Vigilance rouge', '#e60012', '#fff'], 3: ['Vigilance orange', '#ff8c00', '#111'], 2: ['Vigilance jaune', '#f2d500', '#111'] };
+  const lvColors = (base) => {
+    if (!cb()) return base;
+    const out = {};
+    for (const [lv, [name]] of Object.entries(base)) {
+      const c = M.LEVELS[lv] || { color: '#888', text: '#fff' };
+      out[lv] = [cue(lv) + name, c.color, c.text];
+    }
+    return out;
+  };
+  const TSU_LEVELS = TSU_COLORS_BASE;
+  const SURGE_LEVELS = SURGE_COLORS_BASE;
+  const tsuLevels = () => lvColors(TSU_COLORS_BASE);
+  const surgeLevels = () => lvColors(SURGE_COLORS_BASE);
   const depName = (c) => M.departmentName(c).replace(/ \(\w+\)$/, '');
   const hourText = (iso) => {
     const t = new Date(iso);
@@ -857,7 +875,7 @@
   function renderCoastTable(a) {
     const key = `${a.id}:${a.revision || 0}:${Math.floor(Date.now() / 60000)}`;
     const tsu = a.category === 'tsunami';
-    const LV = tsu ? TSU_LEVELS : SURGE_LEVELS;
+    const LV = tsu ? tsuLevels() : surgeLevels();
     if (key !== tableKey) {
       const keep = tableKey.split(':').slice(0, 2).join(':') === key.split(':').slice(0, 2).join(':');
       tableKey = key;
@@ -894,7 +912,7 @@
   const BOARD_LINES = 6;
   function boardPages(a) {
     const tsu = a.category === 'tsunami';
-    const LV = tsu ? TSU_LEVELS : SURGE_LEVELS;
+    const LV = tsu ? tsuLevels() : surgeLevels();
     const rows = coastRows(a).sort((x, y) => (y.level - x.level) || (y.h - x.h));
     const pages = [];
     let page = null;
@@ -922,7 +940,7 @@
     else if (Date.now() >= boardUntil) { boardPage = pages.length ? (boardPage + 1) % pages.length : 0; boardUntil = Date.now() + boardCycle * 1000; }
     boardPage = Math.min(boardPage, Math.max(0, pages.length - 1));
     const tsu = a.category === 'tsunami';
-    const LV = tsu ? TSU_LEVELS : SURGE_LEVELS;
+    const LV = tsu ? tsuLevels() : surgeLevels();
     const esc = M.escapeHtml;
     const pg = pages[boardPage] || [];
     const clock = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: M.timeZone ? M.timeZone() : undefined });
@@ -992,8 +1010,15 @@
   // Couleurs des niveaux de missile (celles de l'application) : Avis en jaune, Avertissement en rouge,
   // Avertissement majeur en rose.
   const MISSILE_COLORS = { 2: ['#ffe11a', '#111'], 3: ['#ff9300', '#111'], 4: ['#e0141e', '#fff'], 5: ['#fe05fd', '#fff'] };
-  const missileColors = (m) => MISSILE_COLORS[m && m.level] || MISSILE_COLORS[4];
-  const missileLevelName = (lv) => ((M.CATEGORY_LEVELS.missile || {})[lv] || {}).name || M.alertLevelLabel({ category: 'missile', level: lv });
+  const missileColors = (m) => {
+    const lv = m && m.level;
+    if (cb() && M.LEVELS[lv]) return [M.LEVELS[lv].color, M.LEVELS[lv].text];
+    return MISSILE_COLORS[lv] || MISSILE_COLORS[4];
+  };
+  const missileLevelName = (lv) => {
+    const name = ((M.CATEGORY_LEVELS.missile || {})[lv] || {}).name || M.alertLevelLabel({ category: 'missile', level: lv });
+    return cue(lv) + name;
+  };
   const byLevel = (x, y) => (y.level - x.level) || (y.updatedAt || y.createdAt).localeCompare(x.updatedAt || x.createdAt);
 
   // Plusieurs alertes missile en cours, de niveaux différents : affichées ensemble. Chaque département
@@ -1010,7 +1035,7 @@
       const codes = lv === allLevel ? ['ALL'] : lv < allLevel ? [] : Object.keys(levelOf).filter((c) => levelOf[c] === lv);
       return { level: lv, zones: codes.length ? B.placesOf({ category: 'missile', departments: codes }) : [] };
     }).filter((g) => g.zones.length);
-    const layers = [...levels].reverse().map((lv) => ({ color: missileColors({ level: lv })[0],
+    const layers = [...levels].reverse().map((lv) => ({ color: missileColors({ level: lv })[0], level: lv,
       departments: lv === allLevel ? ['ALL'] : Object.keys(levelOf).filter((c) => levelOf[c] === lv) }));
     const titles = [...new Set(sorted.map((m) => String(m.title || '').trim().replace(/\.$/, '')).filter(Boolean))];
     // Description écrite dans M-Alert-sender : c'est le message affiché (une ligne par ligne saisie).
@@ -1027,7 +1052,10 @@
     if (v.groups.length < 2) return list(v.groups[0] ? v.groups[0].zones : []);
     return v.groups.map((g) => {
       const [bg, fg] = missileColors({ level: g.level });
-      return `<div class="mz-grp"><span class="mz-lv" style="background:${bg};color:${fg}">${esc(v.top.category !== 'missile' || v.top.styleOf ? M.alertLevelLabel({ ...v.top, level: g.level, styleOf: v.top.styleOf ? { ...v.top.styleOf, level: g.level } : null }) : missileLevelName(g.level))}</span>${list(g.zones)}</div>`;
+      const label = v.top.category !== 'missile' || v.top.styleOf
+        ? cue(g.level) + M.alertLevelLabel({ ...v.top, level: g.level, styleOf: v.top.styleOf ? { ...v.top.styleOf, level: g.level } : null })
+        : missileLevelName(g.level);
+      return `<div class="mz-grp"><span class="mz-lv" style="background:${bg};color:${fg}">${esc(label)}</span>${list(g.zones)}</div>`;
     }).join('');
   }
 
@@ -1040,7 +1068,7 @@
       // Couleur du niveau le plus haut : barre, bandeaux et encart ; zones et carte : chaque niveau.
       document.body.style.setProperty('--mlv', lv[0]);
       document.body.style.setProperty('--mlt', lv[1]);
-      $('missileCard').querySelector('.mc-bar').textContent = M.alertLevelLabel(v.top);
+      $('missileCard').querySelector('.mc-bar').textContent = cue(v.top.level) + M.alertLevelLabel(v.top);
       // Message : la description de l'alerte (M-Alert-sender) ; sans description, le message type.
       // Autre alerte au style missile, sans description : son titre et ses consignes.
       const other = v.top.category !== 'missile' || Boolean(v.top.styleOf);
@@ -1056,8 +1084,8 @@
         .map((l) => `<div>${esc(l)}</div>`).join('');
       $('missileLower').querySelector('.ml-zones').innerHTML = missileZonesHtml(v);
       // Légende de la carte : les niveaux en cours.
-      $('missileLegend').innerHTML = v.groups.map((g) => g.level).map((l) => `<span><i style="background:${missileColors({ level: l })[0]}"></i>${esc(other ? M.alertLevelLabel({ ...v.top, level: l }) : missileLevelName(l))}</span>`).join('');
-      $('missileFlash').querySelector('.mf-text').textContent = v.top.title || M.alertLevelLabel(v.top);
+      $('missileLegend').innerHTML = v.groups.map((g) => g.level).map((l) => `<span><i style="background:${missileColors({ level: l })[0]}"></i>${esc(cue(l) + (other ? M.alertLevelLabel({ ...v.top, level: l }) : missileLevelName(l)))}</span>`).join('');
+      $('missileFlash').querySelector('.mf-text').textContent = v.top.title || (cue(v.top.level) + M.alertLevelLabel(v.top));
     }
     // Textes réduits s'ils ne tiennent pas (longue description, beaucoup de départements), une fois
     // affichés : écran plein (message et zones), bloc du bas (message, puis zones).
@@ -1184,23 +1212,32 @@
     document.body.classList.toggle('show-missile-card', mPhase === 1);
     document.body.classList.toggle('show-missile', mPhase === 2);
     if (mPhase) renderMissile(missileList, mPhase); else missileShown = null;
+    // Une alerte côtière ou crue qui a vraiment des mesures à afficher (jamais une carte de vigilance).
+    const boardable = (x) => Boolean(x) && isMap(x) && !(isVigMap(x) || x.vigOnly || x.vigilance) && boardPages(x).length > 0;
     // Phase 1 : carte plein écran (le bandeau d'une autre alerte, le séisme, réduit en haut à gauche).
-    // Phase 2 : mini-carte et tableau des mesures sur l'image, jusqu'à la fin de « hold ».
     // Phase 3 (automatique) : mesures en plein écran après la carte, le temps d'un tour des pages.
+    // Phase 2 : mini-carte et tableau des mesures sur l'image, pendant « hold » secondes après la
+    // fin des pleins écrans (0 : tant que l'alerte dure), pour qu'ils restent toujours visibles.
     let phase = 0;
     if (tsu) {
-      const boardSec = manualBoard === false ? 0 : Math.min(60, Math.max(8, boardPages(tsu).length * (boardCycle || 15)));
+      const pages = boardable(tsu) ? boardPages(tsu).length : 0;
+      const boardSec = manualBoard === false || !pages ? 0 : Math.min(60, Math.max(8, pages * (boardCycle || 15)));
       const t = Date.now() - coastStart;
+      const fullEnd = mapSeconds * 1000 + boardSec * 1000;
       // Carte de vigilance (phénomène Météo-France ou alerte météo M-Alert) : carte plein écran
       // tant qu'elle est choisie. Un phénomène au style mini-carte standard suit le déroulement normal.
       if (isVigMap(tsu)) phase = 1;
       else if (manualMap === true || t < mapSeconds * 1000) phase = 1;
-      else if (manualBoard !== false && boardPages(tsu).length && t < (mapSeconds + boardSec) * 1000) phase = 3;
-      else if (hold === 0 || Date.now() - coastShownAt < hold * 1000 || stays(tsu)) phase = 2;
+      else if (pages && t < fullEnd) phase = 3;
+      else if (hold === 0 || Date.now() - coastShownAt < fullEnd + hold * 1000 || stays(tsu)) phase = 2;
     }
     // Mesures plein écran : en phase 3, ou à la main (au-dessus de tout, sauf la carte à la main).
+    // La carte de Vigilance choisie reste toujours prioritaire sur les mesures.
     const pinnedMap = pinnedAny && isMap(pinnedAny) ? pinnedAny : null;
-    const boardAlert = manualBoard === true && manualMap !== true ? pinnedMap || tsu || coastList[0] || lastCoast : phase === 3 ? tsu : null;
+    const vigMapOn = Boolean(tsu && isVigMap(tsu));
+    const boardAlert = !vigMapOn && manualBoard === true && manualMap !== true
+      ? [pinnedAny, tsu, coastList[0], lastCoast].find(boardable) || null
+      : !vigMapOn && phase === 3 && boardable(tsu) ? tsu : null;
     const boardOn = Boolean(boardAlert);
     const mapOn = phase === 1 && !boardOn;
     // Avec la carte des tsunamis : bandeau de la dernière autre alerte (le séisme), réduit en haut à gauche.
@@ -1669,6 +1706,7 @@
   // si elle a changé, rechargement dès que rien n'est affiché (jamais pendant une alerte).
   let pageSig = null;
   let pageNew = false;
+  let pageNewAt = 0;
   const idle = () => !/\b(show-|shindo-|reduced)/.test(document.body.className)
     && !document.getElementById('signalVideo');
   async function checkPage() {
@@ -1676,12 +1714,19 @@
     try {
       const res = await fetch(location.pathname, { cache: 'no-store' });
       if (!res.ok) return;
-      const sig = `${res.headers.get('etag') || ''}|${res.headers.get('last-modified') || ''}|${(await res.text()).length}`;
+      const html = await res.text();
+      // Version des scripts chargés par la page : la changer change l'adresse, donc tout est relu.
+      const assets = (html.match(/<script[^>]+src="[^"]+"/g) || []).join('|');
+      const sig = `${res.headers.get('etag') || ''}|${res.headers.get('last-modified') || ''}|${html.length}|${assets}`;
       if (pageSig === null) pageSig = sig;
-      else if (sig !== pageSig) pageNew = true;
+      else if (sig !== pageSig && !pageNew) { pageNew = true; pageNewAt = Date.now(); }
     } catch (_) { /* hors ligne : nouvel essai plus tard */ }
   }
   checkPage();
-  setInterval(checkPage, 5 * 60 * 1000);
-  setInterval(() => { if (pageNew && idle()) location.reload(); }, 10 * 1000);
+  setInterval(checkPage, 2 * 60 * 1000);
+  // Rechargement dès que rien n'est affiché ; pendant une alerte (ou une vidéo de test), on laisse
+  // passer 30 secondes puis on recharge quand même : le serveur renvoie aussitôt tout l'état.
+  const canReload = () => pageNew && !document.getElementById('signalVideo')
+    && (idle() || (pageNewAt && Date.now() - pageNewAt >= 30000));
+  setInterval(() => { if (canReload()) location.reload(); }, 10 * 1000);
 })();

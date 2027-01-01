@@ -6,3 +6,6 @@
 - **🌊 Inondation** : origine « 🤖 Alerte automatique · hauteurs d'eau des stations (Hub'Eau) » affichée dans M-Alert.
 - **🗺️ Dézoom après « J'ai compris »** : le retour sur toute la France (ou sans département) cadre la carte entière sans marge de bandeau ; la carte ne reste plus dézoomée avec des marges vides.
 - **🔊 Redirection OBS** : joue le son « Redirection » par défaut, réglable dans les sons par défaut de M-Alert-sender.
+- **🎨 Mode daltonien** : réglage dans les paramètres de M-Alert (palette Okabe-Ito et symboles ● ▲ ◆ ■ ★, pointillés sur les cartes) couvrant l'interface, la carte, les bandeaux, les listes, les tableaux et les légendes ; option aussi dans le script OBS.
+- **🛠️ Incrustation OBS** : la carte de Vigilance reste prioritaire sur les mesures ; la mini-carte et le tableau restent affichés après la carte et les mesures ; le bandeau d'évacuation s'affiche et se masque depuis M-Alert-sender ; la page se recharge automatiquement après une mise à jour (cache).
+- **🛠️ Alertes** : passer une alerte de Rouge à Orange met à jour son niveau et son tableau des prévisions ; M-Alert affiche le niveau propre à chaque département.

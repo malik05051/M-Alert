@@ -32,6 +32,14 @@
   const LEVEL_TEXT = { 1: '#fff', 2: '#111', 3: '#111', 4: '#fff', 5: '#fff' };
   const TSU_COLORS = { 5: '#d500f9', 4: '#e60012', 2: '#f2d500' };
   const TSU_NAMES = { 5: 'Avertissement majeur', 4: 'Avertissement', 2: 'Avis de tsunami' };
+  // Mode daltonien : palette Okabe-Ito et symboles de niveau (les constantes ci-dessous restent la
+  // référence du mode normal ; les fonctions choisissent la palette au moment du dessin).
+  const cb = () => Boolean(M && M.colorblind && M.colorblind());
+  const cue = (lv) => (cb() && Number(lv) > 0 && M.levelGlyph ? `${M.levelGlyph(lv)} ` : '');
+  const levelFill = (lv) => (cb() && M.LEVELS && M.LEVELS[lv] ? M.LEVELS[lv].color : LEVEL_FILL[lv]);
+  const levelText = (lv) => (cb() && M.LEVELS && M.LEVELS[lv] ? M.LEVELS[lv].text : LEVEL_TEXT[lv]);
+  const tsuFill = (lv) => (cb() && M.LEVELS && M.LEVELS[lv] ? M.LEVELS[lv].color : TSU_COLORS[lv]);
+  const vigFill = (lv) => (cb() && M.VIGILANCE && M.VIGILANCE[lv] ? M.VIGILANCE[lv].color : VIG_FILL[lv]);
 
   // « Attention à … dans ces lieux » selon le type d'alerte (phénomènes météo : code M-Alert).
   const WATCH = {
@@ -141,7 +149,7 @@
       if (alert.category === 'seisme') return C.zone;
       const rows = (alert.forecastTable && alert.forecastTable.rows) || [];
       const row = rows.find((r) => r.department === code);
-      return LEVEL_FILL[row ? row.level : alert.level] || C.zone;
+      return levelFill(row ? row.level : alert.level) || C.zone;
     };
     const visible = (d) => !(d.box[1] < box[0] || d.box[0] > box[1] || d.box[3] < box[2] || d.box[2] > box[3]);
     for (const [code, d] of Object.entries(deps)) {
@@ -162,13 +170,35 @@
       for (const c of codes) coastLevels[c] = alert.level;
     }
     for (const [code, lv] of Object.entries(coastLevels)) {
-      ctx.strokeStyle = alert.category === 'tsunami' ? TSU_COLORS[lv] || TSU_COLORS[2] : LEVEL_FILL[lv] || C.zone;
+      ctx.strokeStyle = alert.category === 'tsunami' ? tsuFill(lv) || tsuFill(2) : levelFill(lv) || C.zone;
       ctx.lineWidth = Math.max(3, w / 70);
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       for (const line of coasts[code] || []) {
         ctx.beginPath();
         line.forEach(([la, lo], i) => { const [px, py] = P(la, lo); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
         ctx.stroke();
+      }
+    }
+    // Mode daltonien : symbole du niveau sur chaque département concerné.
+    if (cb() && alert.category !== 'seisme') {
+      const vis = codes.filter((c) => c !== '988' && deps[c] && visible(deps[c]));
+      if (vis.length && vis.length <= 30) {
+        const rows = (alert.forecastTable && alert.forecastTable.rows) || [];
+        const tsu = alert.tsunamiTable || [];
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const gs = Math.max(10, Math.round(w / 11));
+        ctx.font = `900 ${gs}px ${FONT}`;
+        for (const c of vis) {
+          const row = rows.find((r) => r.department === c);
+          const tr = tsu.find((r) => r.department === c);
+          const lv = coastLevels[c] || (row && row.level) || (tr && tr.level) || alert.level;
+          if (!lv) continue;
+          const [lat, lon] = labelPoint(deps[c]);
+          const [gx, gy] = P(lat, lon);
+          ctx.lineWidth = Math.max(2, gs / 5); ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+          ctx.strokeText(M.levelGlyph(lv), gx, gy);
+          ctx.fillStyle = '#fff'; ctx.fillText(M.levelGlyph(lv), gx, gy);
+        }
       }
     }
     if (alert.epicenter && (alert.category === 'seisme' || alert.category === 'tsunami')) {
@@ -262,13 +292,14 @@
     const rw = W - x0 - pad;
     const headH = Math.round(H * 0.22);
     const cat = alert.category || 'meteo';
-    const headFill = cat === 'seisme' ? C.red : cat === 'tsunami' ? (TSU_COLORS[alert.level] || C.red) : (LEVEL_FILL[alert.level] || C.red);
-    const headText = cat === 'seisme' ? '#fff' : cat === 'tsunami' ? (alert.level === 2 ? '#111' : '#fff') : (LEVEL_TEXT[alert.level] || '#fff');
+    const headFill = cat === 'seisme' ? C.red : cat === 'tsunami' ? (tsuFill(alert.level) || C.red) : (levelFill(alert.level) || C.red);
+    const headText = cat === 'seisme' ? '#fff' : cat === 'tsunami' ? (cb() ? levelText(alert.level) : (alert.level === 2 ? '#111' : '#fff')) : (levelText(alert.level) || '#fff');
     ctx.fillStyle = headFill; ctx.fillRect(x0, pad, rw, headH);
     ctx.fillStyle = headText;
     ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-    fitText(ctx, headerOf(alert), rw - 2 * pad, Math.round(headH * 0.62), 12, '500');
-    ctx.fillText(headerOf(alert), x0 + rw / 2, pad + headH / 2 + 1);
+    const headLabel = (cb() && cat !== 'seisme' ? cue(alert.level) : '') + headerOf(alert);
+    fitText(ctx, headLabel, rw - 2 * pad, Math.round(headH * 0.62), 12, '500');
+    ctx.fillText(headLabel, x0 + rw / 2, pad + headH / 2 + 1);
     // Corps bleu.
     const by = pad * 2 + headH;
     const bh = H - by - pad;
@@ -721,7 +752,7 @@
     }
     if (rivers) {
       for (const sec of rivers.slice().sort((p, q) => p.level - q.level)) {
-        ctx.strokeStyle = sec.level >= 2 ? VIG_FILL[sec.level] : 'rgba(49,170,53,.85)'; ctx.lineWidth = sec.level >= 2 ? Math.max(line * 3, 1.8) : Math.max(line * 0.8, 0.5);
+        ctx.strokeStyle = sec.level >= 2 ? vigFill(sec.level) : (cb() ? 'rgba(0,158,115,.85)' : 'rgba(49,170,53,.85)'); ctx.lineWidth = sec.level >= 2 ? Math.max(line * 3, 1.8) : Math.max(line * 0.8, 0.5);
         for (const l of sec.lines || []) { ctx.beginPath(); l.forEach(([lo, la], i) => { const [px, py] = P(la, lo); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.stroke(); }
       }
     }
@@ -853,7 +884,7 @@
     txt(o.dayTitle || o.dayLabel, 80, 240, 20, 700, BLUE);
     if (fl.label || zone === 'nc') txt(`Filtre : ${[fl.label, zone === 'nc' ? 'Nouvelle-Calédonie' : ''].filter(Boolean).join(' · ')}`, 80, 216, 14, 700, '#555', 'left', 560);
     // Grande carte, encart de la petite couronne au-dessus.
-    const dep = (c) => VIG_FILL[big[c] || 1];
+    const dep = (c) => vigFill(big[c] || 1);
     drawFrance(ctx, 120, 280, 400, 390, dep, { line: 0.9, zone });
     const { deps } = geoData();
     if (zone !== 'nc') {
@@ -892,8 +923,8 @@
     txt('» Définition des couleurs', 460, 686, 14, 400, '#1a0dab');
     txt('de la Vigilance', 460, 704, 14, 400, '#1a0dab');
     [[1, 'Vert : pas de vigilance particulière'], [2, 'Jaune : soyez attentifs'], [3, 'Orange : soyez très vigilants'], [4, 'Rouge : vigilance absolue']].forEach(([l, t], i) => {
-      ctx.fillStyle = VIG_FILL[l]; ctx.fillRect(460, 716 + i * 18, 12, 12); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.5; ctx.strokeRect(460, 716 + i * 18, 12, 12);
-      txt(t, 478, 726 + i * 18, 11);
+      ctx.fillStyle = vigFill(l); ctx.fillRect(460, 716 + i * 18, 12, 12); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.5; ctx.strokeRect(460, 716 + i * 18, 12, 12);
+      txt((cb() ? M.levelGlyph(l) + ' ' : '') + t, 478, 726 + i * 18, 11);
     });
     if (o.outlook) txt('Après-demain : prévision M-Alert (vent, vagues-submersion, pluie-inondation).', 80, 800, 12, 400, '#444');
     txt('Vigilance Météo-France et alertes M-Alert (la plus forte des deux) · crues : Vigicrues', 80, 820, 11, 400, '#666');
@@ -915,7 +946,7 @@
       txt(p.name, 674, ry + 14, 12);
       if (p.rivers) {
         ctx.fillStyle = '#fffbd6'; ctx.fillRect(tx, ry + 1, tw, 18);
-        ctx.strokeStyle = VIG_FILL[Math.max(crueLv, topOf(4))]; ctx.lineWidth = 1.5; ctx.strokeRect(tx, ry + 1, tw, 18);
+        ctx.strokeStyle = vigFill(Math.max(crueLv, topOf(4))); ctx.lineWidth = 1.5; ctx.strokeRect(tx, ry + 1, tw, 18);
         txt('Chronologie détaillée : voir Vigicrues', tx + tw / 2, ry + 14, 12, 400, '#1a0dab', 'center');
         return;
       }
@@ -923,7 +954,7 @@
         const t0 = o.dayStart + hh * 3600000; const t1 = t0 + 3600000;
         let lv = 1;
         for (const sl of L.slots[p.id] || []) if (Date.parse(sl.begin) < t1 && Date.parse(sl.end) > t0) lv = Math.max(lv, sl.level);
-        ctx.fillStyle = t1 <= now ? '#cccccc' : VIG_FILL[lv];
+        ctx.fillStyle = t1 <= now ? '#cccccc' : vigFill(lv);
         ctx.fillRect(tx + (tw * hh) / 24, ry + 1, tw / 24, 18);
         ctx.fillStyle = hh % 3 === 0 ? '#000' : '#666'; ctx.fillRect(tx + (tw * hh) / 24, ry + (hh % 3 === 0 ? 1 : 3), hh % 3 === 0 ? 1.2 : 0.8, hh % 3 === 0 ? 18 : 12);
       }
@@ -939,7 +970,7 @@
       txt(p.name, cx + cw / 2 - 12, cy + 24, 14, 400, '#000', 'center', cw - 60);
       // Pastille du phénomène : couleur du niveau le plus fort, pictogramme.
       ctx.beginPath(); ctx.arc(cx + cw - 22, cy + 22, 16, 0, Math.PI * 2);
-      ctx.fillStyle = off ? '#fff' : VIG_FILL[top]; ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = off ? '#fff' : vigFill(top); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke();
       drawPicto(ctx, p.id, cx + cw - 22, cy + 22, 16);
       const out = (c) => (p.mountain && !MOUNTAIN.has(c)) || p.coast || p.rivers;
       if (off) {
@@ -947,9 +978,9 @@
         txt('Hors Période', cx + cw / 2, cy + chh / 2 + 8, 11, 400, '#000', 'center');
         txt(p.id === 6 ? 'Canicule' : 'Grand Froid', cx + cw / 2, cy + chh / 2 + 22, 11, 400, '#000', 'center');
       } else {
-        drawFrance(ctx, cx + 14, cy + 40, cw - 28, chh - 50, (c) => (out(c) && zone !== 'nc' ? '#fff' : VIG_FILL[lv[c] || 1]), {
+        drawFrance(ctx, cx + 14, cy + 40, cw - 28, chh - 50, (c) => (out(c) && zone !== 'nc' ? '#fff' : vigFill(lv[c] || 1)), {
           line: 0.45, zone,
-          coastColor: p.coast ? (c) => ((geoData().coasts[c] || []).length ? VIG_FILL[lv[c] || 1] : null) : null,
+          coastColor: p.coast ? (c) => ((geoData().coasts[c] || []).length ? vigFill(lv[c] || 1) : null) : null,
           rivers: p.rivers ? o.rivers || null : null,
         });
         // Petite couronne (sauf côtes, montagne, crues).
@@ -957,7 +988,7 @@
           txt('Paris - Petite couronne', cx + 30, cy + 34, 5, 400, '#000', 'center');
           ctx.fillStyle = '#fff'; ctx.fillRect(cx + 20, cy + 36, 18, 18); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.6; ctx.strokeRect(cx + 20, cy + 36, 18, 18);
           const Pi = projector(IDF_BOX, cx + 21, cy + 37, 16, 16);
-          for (const c of IDF) { const d = deps[c]; if (!d) continue; ctx.beginPath(); for (const poly of d.polys) pathPoly(ctx, poly, Pi); ctx.fillStyle = VIG_FILL[lv[c] || 1]; ctx.fill('evenodd'); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.3; ctx.stroke(); }
+          for (const c of IDF) { const d = deps[c]; if (!d) continue; ctx.beginPath(); for (const poly of d.polys) pathPoly(ctx, poly, Pi); ctx.fillStyle = vigFill(lv[c] || 1); ctx.fill('evenodd'); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.3; ctx.stroke(); }
         }
       }
       // Phénomène filtré : sa petite carte encadrée.
@@ -1349,7 +1380,7 @@
     const { box, rect, levels } = vigFrameBox(alert, { width, height, zoom, view });
     const { panelW } = rect;
     const P = projector(box, rect.x, rect.y, rect.w, rect.h);
-    const fillOf = (code) => VIG_FILL[Math.max(1, Math.min(5, Number(levels[code]) || 1))] || VIG_FILL[1];
+    const fillOf = (code) => vigFill(Math.max(1, Math.min(5, Number(levels[code]) || 1))) || vigFill(1);
 
     // Remplissage des départements, puis contours blancs par-dessus (limités à la carte : la vue
     // zoomée ou déplacée ne déborde ni sur le panneau ni sur l'encart).
@@ -1390,6 +1421,14 @@
         ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = Math.max(1, W * 0.0008); ctx.stroke();
         drawPicto(ctx, id, x, cy, radius * 0.82);
       });
+      // Mode daltonien : symbole du niveau sous les pictogrammes.
+      if (cb() && Number(level) >= 2) {
+        const gs = Math.round(radius * 1.8);
+        ctx.font = `900 ${gs}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = Math.max(2, gs / 5); ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(M.levelGlyph(level), cx, cy + radius * 1.55);
+        ctx.fillStyle = '#fff'; ctx.fillText(M.levelGlyph(level), cx, cy + radius * 1.55);
+      }
     }
     ctx.restore();
 
@@ -1426,6 +1465,15 @@
           ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = Math.max(1, W * 0.0008); ctx.stroke();
           drawPicto(ctx, id, x, cy, radius * 0.82);
         });
+      }
+      if (cb() && Number(levels['988']) >= 2) {
+        const [lat, lon] = labelPoint(deps['988']);
+        const [gx, gy] = PN(lat, lon);
+        const gs = Math.max(10, Math.round(H * 0.022));
+        ctx.font = `900 ${gs}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = Math.max(2, gs / 5); ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(M.levelGlyph(levels['988']), gx, gy + H * 0.065);
+        ctx.fillStyle = '#fff'; ctx.fillText(M.levelGlyph(levels['988']), gx, gy + H * 0.065);
       }
     }
 
@@ -1485,18 +1533,18 @@
     rows.forEach(([lv, label], i) => {
       const cy = legY + pad + i * rowH + rowH / 2;
       const sx = legX + pad;
-      ctx.fillStyle = VIG_FILL[lv]; ctx.fillRect(sx, cy - sq / 2, sq, sq);
+      ctx.fillStyle = vigFill(lv); ctx.fillRect(sx, cy - sq / 2, sq, sq);
       ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = Math.max(1, W * 0.001); ctx.strokeRect(sx, cy - sq / 2, sq, sq);
       ctx.fillStyle = '#fff'; ctx.font = `700 ${lfs}px ${FONT}`;
-      ctx.fillText(label, sx + sq + Math.round(lfs * 0.45), cy + Math.round(lfs * 0.03));
+      ctx.fillText((cb() ? M.levelGlyph(lv) + ' ' : '') + label, sx + sq + Math.round(lfs * 0.45), cy + Math.round(lfs * 0.03));
     });
     // Note sous la légende : vert = pas de vigilance.
     const noteFs = Math.round(H * 0.02);
     const noteY = legY + legH + Math.round(H * 0.026);
-    ctx.fillStyle = VIG_FILL[1]; ctx.fillRect(legX + pad * 0.4, noteY - noteFs * 0.5, noteFs, noteFs);
+    ctx.fillStyle = vigFill(1); ctx.fillRect(legX + pad * 0.4, noteY - noteFs * 0.5, noteFs, noteFs);
     ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.font = `600 ${noteFs}px ${FONT}`;
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText('Vert : pas de vigilance', legX + pad * 0.4 + noteFs + Math.round(noteFs * 0.45), noteY);
+    ctx.fillText((cb() ? '● ' : '') + 'Vert : pas de vigilance', legX + pad * 0.4 + noteFs + Math.round(noteFs * 0.45), noteY);
 
     // Commentaire sous la légende (écrit dans le sender).
     if (alert.comment) {
@@ -1540,7 +1588,7 @@
     // Tsunami, ou vagues-submersion / forte houle (mêmes côtes, couleurs des niveaux météo).
     const surge = Boolean(alert && alert.category !== 'tsunami');
     const byDeps = Boolean(alert) && (!isCoastal(alert) || alert.vigOnly);
-    const colors = surge ? LEVEL_FILL : TSU_COLORS;
+    const fillLevel = (lv) => (surge ? levelFill(lv) : tsuFill(lv));
     const names = surge ? { 5: 'Majeure', 4: 'Rouge', 3: 'Orange', 2: 'Jaune' } : TSU_NAMES;
     // Métropole (et Corse) : à gauche ; encart Nouvelle-Calédonie en bas à gauche.
     const { box, zoomed, mapX, legendW, inset, levels } = coastFrame(alert, { width, height, zoom, view });
@@ -1557,14 +1605,14 @@
       for (const poly of d.polys) pathPoly(ctx, poly, Pr);
       // Alerte non côtière : départements de l'alerte à la couleur de leur niveau, qui clignotent
       // comme la carte missile de la NHK (on = false : gris comme le reste de la carte).
-      ctx.fillStyle = byDeps && levels[code] && on ? colors[levels[code]] || colors[2] : '#b8c8e6';
+      ctx.fillStyle = byDeps && levels[code] && on ? fillLevel(levels[code]) || fillLevel(2) : '#b8c8e6';
       ctx.fill('evenodd');
       if (byDeps && levels[code]) { ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1; ctx.stroke(); }
     };
     for (const code of Object.keys(deps)) if (code !== '988') draw(code, P);
     // Crues : rivières de Vigicrues (vert fin ; jaune, orange, rouge épais, qui clignotent).
     if (riverSections && isFloodMap(alert)) {
-      const RC = { 1: 'rgba(47,158,68,0.45)', 2: LEVEL_FILL[2], 3: LEVEL_FILL[3], 4: LEVEL_FILL[4] };
+      const RC = { 1: cb() ? 'rgba(0,158,115,0.5)' : 'rgba(47,158,68,0.45)', 2: fillLevel(2), 3: fillLevel(3), 4: fillLevel(4) };
       for (const sec of riverSections.slice().sort((x, y) => x.level - y.level)) {
         if (sec.level >= 2 && !on) continue;
         const w = sec.level >= 2 ? Math.max(4, W / 300) : Math.max(1.2, W / 1200);
@@ -1583,7 +1631,7 @@
       if (!on || byDeps) return;
       for (const [code, lv] of Object.entries(levels)) {
         if ((code === '988') !== only) continue;
-        ctx.strokeStyle = colors[lv] || colors[2];
+        ctx.strokeStyle = fillLevel(lv) || fillLevel(2);
         ctx.lineWidth = Math.max(6, W / 220); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
         const Pr = code === '988' ? PN : P;
         for (const line of coasts[code] || []) {
@@ -1616,6 +1664,25 @@
     }
     strokeCoasts(true);
     }
+    // Mode daltonien : symbole du niveau sur chaque département concerné.
+    if (cb() && alert) {
+      const { deps: allDeps } = geoData();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const [code, lv] of Object.entries(levels)) {
+        if (code === '988' || !allDeps[code] || !lv) continue;
+        const [lat, lon] = labelPoint(allDeps[code]);
+        const [gx, gy] = P(lat, lon);
+        const gs = Math.max(12, Math.round(H * 0.028));
+        ctx.font = `900 ${gs}px ${FONT}`; ctx.lineWidth = Math.max(2, gs / 5); ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(M.levelGlyph(lv), gx, gy); ctx.fillStyle = '#fff'; ctx.fillText(M.levelGlyph(lv), gx, gy);
+      }
+      for (const code of Object.keys(levels)) if (code === '988' && allDeps['988'] && zoomed) {
+        const [lat, lon] = labelPoint(allDeps['988']); const [gx, gy] = PN(lat, lon);
+        const gs = Math.max(10, Math.round(H * 0.024));
+        ctx.font = `900 ${gs}px ${FONT}`; ctx.lineWidth = Math.max(2, gs / 5); ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(M.levelGlyph(levels['988']), gx, gy); ctx.fillStyle = '#fff'; ctx.fillText(M.levelGlyph(levels['988']), gx, gy);
+      }
+    }
     if (alert && alert.epicenter && !nc) {
       const [ex, ey] = P(alert.epicenter.lat, alert.epicenter.lon);
       if (ex > 0 && ex < W - legendW && ey > 0 && ey < H) {
@@ -1637,12 +1704,13 @@
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     // Même taille pour toutes les étiquettes : celle qui tient pour la plus longue.
     let fs = Math.round(H * 0.045);
-    for (const l of list) { fs = Math.min(fs, fitText(ctx, names[l], legendW * 0.66, fs, 14)); }
+    const legendName = (l) => cue(l) + names[l];
+    for (const l of list) { fs = Math.min(fs, fitText(ctx, legendName(l), legendW * 0.66, fs, 14)); }
     list.forEach((l, i) => {
       const y = H * 0.32 + i * fs * 2.6;
-      ctx.fillStyle = colors[l]; ctx.fillRect(lx + legendW * 0.08, y - fs * 0.5, legendW * 0.14, fs);
+      ctx.fillStyle = fillLevel(l); ctx.fillRect(lx + legendW * 0.08, y - fs * 0.5, legendW * 0.14, fs);
       ctx.fillStyle = '#fff'; ctx.font = `700 ${fs}px ${FONT}`;
-      ctx.fillText(names[l], lx + legendW * 0.27, y);
+      ctx.fillText(legendName(l), lx + legendW * 0.27, y);
     });
     ctx.font = `700 ${Math.round(H * 0.034)}px ${FONT}`; ctx.textBaseline = 'top';
     // Source : M-Alert, vigilance Météo-France seule, ou les deux (alerte complétée par la vigilance).
@@ -1947,6 +2015,12 @@
       for (const c of codes) colorOf[c] = l.color;
     }
     const nc = Boolean(colorOf['988']);
+    // Mode daltonien : niveau de chaque département (pour le symbole non coloré).
+    const levelOf = {};
+    for (const l of layers || []) {
+      if (!l || l.level == null) continue;
+      for (const c of (l.departments || []).includes('ALL') ? Object.keys(deps) : l.departments || []) levelOf[c] = l.level;
+    }
     const P = projector([41.2, 51.2, -5.4, 9.8], W * 0.04, H * 0.03, W * 0.92, H * (nc ? 0.7 : 0.94));
     const draw = (code, Pr) => {
       const d = deps[code];
@@ -1956,6 +2030,15 @@
       ctx.fillStyle = colorOf[code] && blinkOn ? colorOf[code] : '#d6d9df';
       ctx.fill('evenodd');
       ctx.strokeStyle = 'rgba(40,40,40,.55)'; ctx.lineWidth = Math.max(1, W / 500); ctx.stroke();
+      if (cb() && blinkOn && levelOf[code] && Number(levelOf[code]) >= 2) {
+        const [lat, lon] = labelPoint(d);
+        const [gx, gy] = Pr(lat, lon);
+        const gs = Math.max(10, Math.round(W / 32));
+        ctx.font = `900 ${gs}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = Math.max(2, gs / 5); ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(M.levelGlyph(levelOf[code]), gx, gy);
+        ctx.fillStyle = '#fff'; ctx.fillText(M.levelGlyph(levelOf[code]), gx, gy);
+      }
     };
     for (const code of Object.keys(deps)) if (code !== '988') draw(code, P);
     if (nc) {

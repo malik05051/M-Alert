@@ -26,7 +26,7 @@ obs = obslua
 
 local SOURCE_NAME = "M-Alert"
 -- Version de la page (adresse changée à chaque version : OBS ne garde pas l'ancienne en cache).
-local PAGE_VERSION = "3.5.0"
+local PAGE_VERSION = "3.5.0-1"
 local DEFAULT_BASE = "https://malik05051.github.io/M-Alert/obs/"
 -- Écran réduit (comme la NHK) : scène où OBS passe pendant une alerte, et sa source de fond.
 local ALERT_SCENE = "M-Alert (alerte)"
@@ -83,6 +83,7 @@ local function overlay_url(st, demo)
   if not obs.obs_data_get_bool(st, "info_band") then add("infoBand", "0") end
   if not obs.obs_data_get_bool(st, "alert_top") then add("alertTop", "0") end
   if obs.obs_data_get_bool(st, "top") then add("pos", "top") end
+  if obs.obs_data_get_bool(st, "colorblind") then add("colorblind", "1") end
   local width = obs.obs_data_get_int(st, "width")
   if width < 30 or width > 100 then width = 66 end
   add("width", tostring(width))
@@ -573,6 +574,8 @@ function script_properties()
       "Affiche le bandeau rouge « Alerte de tremblement de terre », « Alerte d'inondation », « Alerte de tornade »… en haut à l'arrivée d'une alerte ; décoché : jamais affiché, même s'il est activé dans M-Alert-sender")
     obs.obs_properties_add_bool(g, "sound", "Son des alertes (dans OBS)")
     obs.obs_properties_add_bool(g, "top", "Bandeau en haut de l'écran (sans l'écran réduit)")
+    tip(obs.obs_properties_add_bool(g, "colorblind", "Mode daltonien (palette adaptée et symboles)"),
+      "Palette Okabe-Ito et repères non colorés (● ▲ ◆ ■ ★, pointillés) sur les cartes, bandeaux et tableaux de l'incrustation")
   end)
 
   group("grp_times", "Durées et taille", function(g)
@@ -713,6 +716,7 @@ function script_defaults(st)
   obs.obs_data_set_default_bool(st, "alert_top", true)
   obs.obs_data_set_default_bool(st, "sound", true)
   obs.obs_data_set_default_bool(st, "tests", true)
+  obs.obs_data_set_default_bool(st, "colorblind", false)
 end
 
 function script_load(st)

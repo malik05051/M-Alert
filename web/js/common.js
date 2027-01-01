@@ -86,13 +86,13 @@
 
   // Couleurs de vigilance (1 vert, 2 jaune, 3 orange, 4 rouge, 5 majeure en rose).
   const VIGILANCE = {
-    0: { name: 'Pas de données', color: '#3a4556' },
-    1: { name: 'Vert', color: '#2f9e44' },
-    2: { name: 'Jaune', color: '#ffe11a' },
-    3: { name: 'Orange', color: '#ff9300' },
-    4: { name: 'Rouge', color: '#e0141e' },
+    0: { name: 'Pas de données', color: '#3a4556', text: '#e7edf7' },
+    1: { name: 'Vert', color: '#2f9e44', text: '#fff' },
+    2: { name: 'Jaune', color: '#ffe11a', text: '#1b1b1b' },
+    3: { name: 'Orange', color: '#ff9300', text: '#1b1b1b' },
+    4: { name: 'Rouge', color: '#e0141e', text: '#fff' },
     // Niveau majeur, au-delà du rouge : saisie manuelle uniquement (Météo-France s'arrête au rouge).
-    5: { name: 'Majeure', color: '#fe05fd' },
+    5: { name: 'Majeure', color: '#fe05fd', text: '#fff' },
   };
 
   // Niveaux des alertes M-Alert.
@@ -103,6 +103,60 @@
     4: { name: 'Rouge', color: '#e0141e', text: '#fff' },
     5: { name: 'Majeure', color: '#fe05fd', text: '#fff' },
   };
+
+  // Mode daltonien : palette Okabe-Ito (lisible pour les principaux types de daltonisme) et
+  // repères non colorés (symboles ● ▲ ◆ ■ ★ et hachures sur les cartes et bandeaux).
+  // Les couleurs sont modifiées sur place dans VIGILANCE et LEVELS : tous les modules qui les
+  // partagent (interface, carte, bandeaux) suivent immédiatement.
+  const VIGILANCE_BASE = { 0: ['#3a4556', '#e7edf7'], 1: ['#2f9e44', '#fff'], 2: ['#ffe11a', '#1b1b1b'], 3: ['#ff9300', '#1b1b1b'], 4: ['#e0141e', '#fff'], 5: ['#fe05fd', '#fff'] };
+  const LEVELS_BASE = { 1: ['#3b82f6', '#fff'], 2: ['#ffe11a', '#1b1b1b'], 3: ['#ff9300', '#1b1b1b'], 4: ['#e0141e', '#fff'], 5: ['#fe05fd', '#fff'] };
+  const VIGILANCE_CB = { 0: ['#5c6670', '#fff'], 1: ['#009e73', '#111'], 2: ['#f0e442', '#111'], 3: ['#e69f00', '#111'], 4: ['#d55e00', '#111'], 5: ['#cc79a7', '#111'] };
+  const LEVELS_CB = { 1: ['#0072b2', '#fff'], 2: ['#f0e442', '#111'], 3: ['#e69f00', '#111'], 4: ['#d55e00', '#111'], 5: ['#cc79a7', '#111'] };
+  const LEVEL_GLYPHS = { 0: '○', 1: '●', 2: '▲', 3: '◆', 4: '■', 5: '★' };
+  let colorblindMode = false;
+  const colorblind = () => colorblindMode;
+  /** Symbole non coloré du niveau (0 à 5), affiché en mode daltonien. */
+  const levelGlyph = (level) => LEVEL_GLYPHS[Math.max(0, Math.min(5, Number(level) || 0))];
+  /** Active ou désactive le mode daltonien (palette accessible + repères). */
+  function setColorblind(on, persist = true) {
+    colorblindMode = Boolean(on);
+    const vig = colorblindMode ? VIGILANCE_CB : VIGILANCE_BASE;
+    const lvl = colorblindMode ? LEVELS_CB : LEVELS_BASE;
+    for (const k of Object.keys(vig)) {
+      VIGILANCE[k].color = vig[k][0];
+      VIGILANCE[k].text = vig[k][1];
+    }
+    for (const k of Object.keys(lvl)) {
+      LEVELS[k].color = lvl[k][0];
+      LEVELS[k].text = lvl[k][1];
+    }
+    if (typeof document !== 'undefined' && document.documentElement) {
+      const root = document.documentElement;
+      root.classList.toggle('colorblind', colorblindMode);
+      for (const k of Object.keys(VIGILANCE)) {
+        root.style.setProperty(`--vig-${k}`, VIGILANCE[k].color);
+        root.style.setProperty(`--vig-${k}-fg`, VIGILANCE[k].text);
+      }
+      for (const k of Object.keys(LEVELS)) {
+        root.style.setProperty(`--lvl-${k}`, LEVELS[k].color);
+        root.style.setProperty(`--lvl-${k}-fg`, LEVELS[k].text);
+      }
+    }
+    if (persist) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          if (colorblindMode) localStorage.setItem('malert.colorblind', '1');
+          else localStorage.removeItem('malert.colorblind');
+        }
+      } catch (_) { /* stockage indisponible */ }
+    }
+    return colorblindMode;
+  }
+  // État enregistré du réglage (page OBS, autre onglet du même site ; l'application l'applique aussi
+  // depuis ses propres réglages, malert.settings.colorblind).
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('malert.colorblind') === '1') setColorblind(true);
+  } catch (_) { /* stockage indisponible */ }
 
   // Conseils de comportement inspirés des consignes de vigilance Météo-France.
   const ADVICE = {
@@ -889,6 +943,7 @@
   window.MAlert = {
     appIdentity,
     PHENOMENA, CATEGORIES, CATEGORY_ADVICE, VIGILANCE, LEVELS, ADVICE, vigilanceBadge, periodDate,
+    colorblind, setColorblind, levelGlyph,
     categoryOf, alertKind, alertKindKey, alertTopText, adviceFor, isCritical, inGeoZone, inPolygon, setLevelNames, LEVEL_NAMES, MALERT_LEVELS, levelLabel, untilText, TORNADO_PHENOMENON, EF_LEVEL, isTornado, tornadoSummary, SHINDO, SHINDO_ORDER, MERCALLI, setIntensityScale, intensityLabel, intensityScaleName, getIntensityScale: () => intensityScale, quakeSummary, tsunamiSummary, sourceLabel, sourceShort, SOURCES, estimateIntensity, toShindo, CATEGORY_LEVELS, TSUNAMI_LEVELS, specialLevel, levelsKey, isTsunami, alertLevelLabel, alertLevelName,
     FIRE_PHENOMENON, FIRE_TYPES, FIRE_ADVICE, fireSummary, quakeMethod, quakeMethodTag, QUAKE_METHODS, seaObsText, riverStationText, riverObsText, isFloodAlert, webcamKind, heightText, heightParts, arrivalFix, POLLUTION_TYPES, POLLUTANTS, pollutionSummary, forecastOriginText,
     escapeHtml, formatDateTime, formatTime, relativeTime, clockText,

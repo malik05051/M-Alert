@@ -53,11 +53,11 @@
       <section class="card legend">
         <h2>Vigilance Météo-France</h2>
         <div class="legend-row">
-          <span><i style="background:var(--vig-1)"></i>Vert</span>
-          <span><i style="background:var(--vig-2)"></i>Jaune</span>
-          <span><i style="background:var(--vig-3)"></i>Orange</span>
-          <span><i style="background:var(--vig-4)"></i>Rouge</span>
-          <span><i style="background:var(--vig-5)"></i>Majeure</span>
+          <span><i style="background:var(--vig-1)"></i><span class="cb-only">● </span>Vert</span>
+          <span><i style="background:var(--vig-2)"></i><span class="cb-only">▲ </span>Jaune</span>
+          <span><i style="background:var(--vig-3)"></i><span class="cb-only">◆ </span>Orange</span>
+          <span><i style="background:var(--vig-4)"></i><span class="cb-only">■ </span>Rouge</span>
+          <span><i style="background:var(--vig-5)"></i><span class="cb-only">★ </span>Majeure</span>
         </div>
         <p class="muted small" id="vigInfo"></p>
         <p class="muted small">Département coloré : alerte M-Alert en cours. Côte colorée : alerte tsunami ou vagues-submersion. ✕ : épicentre d'un tremblement de terre. Contour pointillé : vos départements.</p>
@@ -238,6 +238,7 @@
         </label>
         <label class="check"><input type="checkbox" id="setTranslate"> Traduire automatiquement les alertes (titre, description, consignes) dans la langue de l'application : anglais, allemand ou espagnol (traduction automatique, « Voir l'original » dans la bannière)</label>
         <label class="check"><input type="checkbox" id="setStreamer"> Mode streamer : mon département n'apparaît pas à l'écran (carte, « Mon département », 📍, intensité « chez vous ») ; dans ces réglages, il est flouté (survolez-le pour le voir)</label>
+        <label class="check"><input type="checkbox" id="setColorblind"> Mode daltonien : palette de couleurs adaptée (bleu, jaune, orange, vermillon, rose) et symboles ● ▲ ◆ ■ ★ sur la carte, les bannières et les listes</label>
         <label class="check"><input type="checkbox" id="setTiles"> Fond de carte détaillé (villes, routes)</label>
         <label class="check"><input type="checkbox" id="setVigList"> Afficher les vigilances Météo-France (jaune, orange, rouge) dans « Alertes en cours »</label>
         <label class="check"><input type="checkbox" id="setIntensity"> Afficher sur la carte l'intensité estimée dans chaque département pendant un séisme (échelle japonaise shindo)</label>

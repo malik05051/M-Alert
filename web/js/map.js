@@ -4,6 +4,10 @@
 
   const M = window.MAlert;
   const { VIGILANCE, LEVELS } = M;
+  const cb = () => Boolean(M.colorblind && M.colorblind());
+  // Pointillés distincts par niveau en mode daltonien (repère non coloré sur les côtes et rivières).
+  const CB_DASH = { 1: '1 6', 2: '3 5', 3: '7 4', 4: '12 4', 5: '14 3 3 3' };
+  const dashFor = (level) => (cb() ? CB_DASH[level] || null : null);
   // Contours des départements en vraies coordonnées ([lon, lat]), pour les distances.
   let ringsCache = null;
   function deptRings() {
@@ -127,6 +131,22 @@
     const blinkPhaseOff = () => Math.floor(Date.now() / 500) % 2 === 1;
     const reducedMotion = () => Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
+    // Niveau effectivement affiché pour un département (alerte M-Alert ou vigilance), et sa nature.
+    function displayLevel(code) {
+      const vigObj = state.vigilance[code] || {};
+      const vigLevel = vigObj.level || 0;
+      // Une entrée manuelle (vigilance saisie ou corrigée à la main) prime sur les alertes météo
+      // M-Alert ; les autres alertes (séisme, missile…) restent affichées.
+      const meteoLevel = vigObj.manual ? 0 : ((state.alertMeteoLevels && state.alertMeteoLevels[code]) || 0);
+      const otherLevel = (state.alertOtherLevels && state.alertOtherLevels[code]) || 0;
+      const alertRaw = Math.max(meteoLevel, otherLevel);
+      // Test à chaque mois : sa couleur partout (Nouvelle-Calédonie comprise), même sur une vigilance.
+      const alertLevel = alertRaw >= vigLevel || (state.forced && state.forced.has(code)) ? alertRaw : 0;
+      const blinkOff = blinking.has(code) && blinkPhaseOff();
+      if (alertLevel && !blinkOff) return { level: alertLevel, kind: 'alert', alertLevel, blinkOff };
+      return { level: vigLevel, kind: 'vig', alertLevel, blinkOff };
+    }
+
     function styleFor(code) {
       const vig = state.vigilance[code];
       const level = vig ? vig.level : 0;
@@ -147,19 +167,9 @@
       // Alerte M-Alert en cours : tout le département prend la couleur du niveau d'alerte, avec la
       // même luminosité et la même frontière noire que les autres départements.
       // Une vigilance plus forte (orange Météo-France sous une alerte M-Alert jaune) garde sa couleur.
-      const vigObj = state.vigilance[code] || {};
-      const vigLevel = vigObj.level || 0;
-      // Une entrée manuelle (vigilance saisie ou corrigée à la main) prime sur les alertes météo
-      // M-Alert ; les autres alertes (séisme, missile…) restent affichées.
-      const meteoLevel = vigObj.manual ? 0 : ((state.alertMeteoLevels && state.alertMeteoLevels[code]) || 0);
-      const otherLevel = (state.alertOtherLevels && state.alertOtherLevels[code]) || 0;
-      const alertRaw = Math.max(meteoLevel, otherLevel);
-      // Test à chaque mois : sa couleur partout (Nouvelle-Calédonie comprise), même sur une vigilance.
-      const alertLevel = alertRaw >= vigLevel || (state.forced && state.forced.has(code)) ? alertRaw : 0;
-      // Département ajouté à l'alerte : phase « éteinte » du clignotement, couleur habituelle.
-      const blinkOff = blinking.has(code) && blinkPhaseOff();
-      if (alertLevel && !blinkOff) {
-        style.fillColor = LEVELS[alertLevel].color;
+      const shown = displayLevel(code);
+      if (shown.alertLevel && !shown.blinkOff) {
+        style.fillColor = LEVELS[shown.level].color;
         style.color = '#0b1220';
         style.weight = 1.1;
         style.dashArray = null;
@@ -171,6 +181,27 @@
         style.fillOpacity = Math.min(1, style.fillOpacity + 0.1);
       }
       return style;
+    }
+
+    // Mode daltonien : symbole du niveau (● ▲ ◆ ■ ★) sur les départements en alerte ou vigilance.
+    const cuePane = map.createPane('cue');
+    cuePane.style.zIndex = 615;
+    cuePane.style.pointerEvents = 'none';
+    const cueGroup = L.layerGroup().addTo(map);
+    function renderCues() {
+      cueGroup.clearLayers();
+      if (!cb()) return;
+      for (const code of Object.keys(layers)) {
+        if (code === '988') continue;
+        const shown = displayLevel(code);
+        if (!shown.level || shown.level < 2) continue;
+        const layer = layers[code];
+        if (!layer) continue;
+        cueGroup.addLayer(L.marker(layer.getBounds().getCenter(), {
+          pane: 'cue', interactive: false, keyboard: false,
+          icon: L.divIcon({ className: 'level-cue', html: `<span>${M.levelGlyph(shown.level)}</span>`, iconSize: [20, 20], iconAnchor: [10, 10] }),
+        }));
+      }
     }
 
     // Le style n'est réappliqué que s'il a changé : chaque setStyle redessine la carte.
@@ -288,7 +319,7 @@
         const lv = state.sectionLevels[id];
         // Même mise en forme que les tronçons en vigilance de la carte Vigicrues (trait de 5, liseré sombre).
         L.polyline(g.latlngs, { pane: 'vicalert', color: '#0b1220', weight: 7.5, opacity: 0.85, interactive: false }).addTo(vicAlertGroup);
-        L.polyline(g.latlngs, { pane: 'vicalert', color: lv ? LEVELS[lv].color : '#22d3ee', weight: 5, opacity: 1, interactive: false }).addTo(vicAlertGroup);
+        L.polyline(g.latlngs, { pane: 'vicalert', color: lv ? LEVELS[lv].color : '#22d3ee', weight: 5, opacity: 1, dashArray: lv ? dashFor(lv) : null, interactive: false }).addTo(vicAlertGroup);
         // Tronçon choisi dans le sender : fin trait cyan en pointillés par-dessus.
         if (lv && state.vicSelected.has(id)) L.polyline(g.latlngs, { pane: 'vicalert', color: '#22d3ee', weight: 2, opacity: 1, dashArray: '6 6', interactive: false }).addTo(vicAlertGroup);
       }
@@ -298,7 +329,10 @@
         if (sec.lines && sec.lines.length) state.vicGeo[sec.id] = { name: sec.name, latlngs: sec.lines.map((line) => line.map(([lon, lat]) => toMap(lat, lon))) };
       }
     }
-    const VIC_COLORS = { 1: '#31aa35', 2: VIGILANCE[2].color, 3: VIGILANCE[3].color, 4: VIGILANCE[4].color };
+    const vicColor = (level) => {
+      if (cb()) return (VIGILANCE[level] || VIGILANCE[1]).color;
+      return ({ 1: '#31aa35', 2: VIGILANCE[2].color, 3: VIGILANCE[3].color, 4: VIGILANCE[4].color })[level] || '#31aa35';
+    };
 
     // Cadre et nom de l'encart.
     L.rectangle(INSET_BOX, { interactive: false, color: '#64748b', weight: 1, dashArray: '4 4', fill: false }).addTo(map);
@@ -393,6 +427,7 @@
       state.alertMeteoLevels = meteoLevels;
       state.alertOtherLevels = otherLevels;
       refreshAll();
+      renderCues();
       renderTsunami(tsunami);
       drawCoasts(vigCoast, vigCoastGroup, vigCoastRenderer);
     }
@@ -410,7 +445,7 @@
     function drawCoasts(levels, group, renderer) {
       const coasts = window.MALERT_COASTS || {};
       const codes = Object.keys(levels).filter((c) => coasts[c]).sort((a, b) => levels[a] - levels[b]);
-      const key = codes.map((c) => `${c}:${levels[c]}`).join(',');
+      const key = `${cb() ? 'cb' : ''}|` + codes.map((c) => `${c}:${levels[c]}`).join(',');
       if (key === coastKeys.get(group)) return;
       coastKeys.set(group, key);
       group.clearLayers();
@@ -423,6 +458,7 @@
       for (const c of codes) { // niveaux croissants : le plus grave est tracé par-dessus
         group.addLayer(L.polyline(coastLine(c), {
           renderer, interactive: false, color: LEVELS[levels[c]].color, weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round',
+          dashArray: dashFor(levels[c]),
         }));
       }
     }
@@ -683,7 +719,7 @@
           const latlngs = sec.lines.map((line) => line.map(([lon, lat]) => toMap(lat, lon)));
           const w = sec.level >= 2 ? 5 : 2.5;
           if (sec.level >= 2) L.polyline(latlngs, { pane: 'vigicrues', color: '#0b1220', weight: w + 2.5, opacity: 0.85, interactive: false }).addTo(vicGroup);
-          L.polyline(latlngs, { pane: 'vigicrues', color: VIC_COLORS[sec.level] || VIC_COLORS[1], weight: w, opacity: 1, interactive: false }).addTo(vicGroup);
+          L.polyline(latlngs, { pane: 'vigicrues', color: vicColor(sec.level), weight: w, opacity: 1, dashArray: dashFor(sec.level), interactive: false }).addTo(vicGroup);
           // Sender : tronçon cliquable (trait large invisible, au-dessus des départements).
           if (options.onSectionClick) {
             const hit = L.polyline(latlngs, { color: '#000', opacity: 0, weight: 20 }).addTo(vicGroup);
