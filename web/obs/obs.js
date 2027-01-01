@@ -89,7 +89,8 @@
   let drawnKey = '';
   let infoUntil = 0;
   let manualBanner = null; // null : automatique ; true : affiché à la main ; false : masqué à la main
-  let manualMap = null; // carte du tsunami / des vagues-submersion : même principe
+  let manualMap = null; // carte plein écran : même principe
+  let manualNhkFull = null; // carte NHK plein écran, cadrée comme la mini-carte
   // Tsunami / vagues-submersion, comme la NHK : carte plein écran pendant mapSeconds, puis l'image avec
   // la mini-carte en bas à droite et le tableau des mesures en bas à gauche (pages qui défilent).
   const mapSeconds = q.has('mapSeconds') ? Math.max(0, Number(q.get('mapSeconds')) || 0) : 20;
@@ -210,7 +211,7 @@
     // Tsunami / vagues-submersion et missile : automatique (null) ou à la main (true / false).
     const tri = (v) => (v === true || v === false ? v : null);
     if (o.coast && part('coast')) {
-      manualMap = tri(o.coast.map); manualMini = tri(o.coast.mini); manualTable = tri(o.coast.table); manualBoard = tri(o.coast.board);
+      manualMap = tri(o.coast.map); manualMini = tri(o.coast.mini); manualNhkFull = tri(o.coast.nhkFull); manualTable = tri(o.coast.table); manualBoard = tri(o.coast.board);
       // Tableau des mesures « Afficher (plein écran) » : mesures en plein écran.
       if (o.coast.table === 'full') { manualTable = null; manualBoard = true; }
       miniZoom = o.coast.zoom === 'fit' || [2, 3, 4].includes(Number(o.coast.zoom)) ? o.coast.zoom : null;
@@ -1125,7 +1126,7 @@
     const on = Date.now() % 1050 < 550;
     if (!force && on === mapsOn) return;
     mapsOn = on;
-    if (mapReq) B.drawTsunamiMap($('tsunami'), mapReq.alert, on, { zoom: mapReq.zoom, view: mapReq.view, infoShow: false });
+    if (mapReq) B.drawTsunamiMap($('tsunami'), mapReq.alert, on, { zoom: mapReq.zoom, view: mapReq.view, infoShow: false, nhkMini: mapReq.nhkMini === true });
     if (miniReq) B.drawTsunamiMap($('miniMap'), miniReq.alert, on, { width: 960, height: 540, zoom: miniReq.zoom, view: miniReq.view, infoShow: false, nhkMini: true });
   }
 
@@ -1193,6 +1194,8 @@
     const vigMapCur = manualMap === true ? vigMapShown(vigActiveAlerts) : null;
     const vigMapPinned = vigMapCur && B.vigMapAlert ? B.vigMapAlert(vig, vigMapCur.phenomena, vigMapCur.day, { comment: vigMapCur.comment, alerts: vigActiveAlerts }) : null;
     const selectedAlert = coastPinned ? alerts.find((x) => x.id === coastPinned && M.isActive(x) && !x.pending) || vigPinned : null;
+    const miniAlert = selectedAlert || coastList[0] || lastCoast;
+    const nhkFullOn = Boolean(manualNhkFull === true && miniAlert);
     // La carte agrégée Vigilance suit le contrôle plein écran ; l’alerte choisie reste indépendante
     // et alimente la mini-carte NHK avec ses départements et niveaux manuels.
     const pinnedAny = (manualMap === true && vigMapPinned) || selectedAlert;
@@ -1250,13 +1253,14 @@
     const others = mapOn ? alerts.filter(wanted).filter((x) => x.id !== tsu.id && !isMap(x))
       .sort((x, y) => (y.updatedAt || y.createdAt).localeCompare(x.updatedAt || x.createdAt)) : [];
     // Carte plein écran ou tableau : pas de bandeau (le séisme est dans le panneau à gauche).
-    const ba = phase > 0 || boardOn || mPhase > 0 || (a && missileLike(a)) ? null : a;
+    const ba = phase > 0 || boardOn || nhkFullOn || mPhase > 0 || (a && missileLike(a)) ? null : a;
     const autoOn = ba && (hold === 0 || Date.now() - shownAt < hold * 1000);
     // Bandeau à la main (script OBS) : affiché sans durée, ou masqué jusqu'à la prochaine alerte.
     const shown = manualBanner === true ? manualAlert() : ba;
     const bannerOn = cancelOn() ? false : manualBanner === true ? shown && !(mapOn && shown.id === tsu.id) : manualBanner === false ? false : autoOn;
     // Écran réduit : bandeau toujours en bas (le texte d'informations est en haut).
-    document.body.classList.toggle('top', (q.get('pos') === 'top' && !reduceScene) || mapOn);
+    const fullMapOn = mapOn || nhkFullOn;
+    document.body.classList.toggle('top', (q.get('pos') === 'top' && !reduceScene) || fullMapOn);
     document.body.classList.toggle('show-banner', Boolean(bannerOn));
     // Bandeau redessiné seulement quand l'alerte change (le clignotement ne concerne que la carte).
     const add = addedNow(shown);
@@ -1278,21 +1282,23 @@
     // Annulation : l'écran réduit (s'il l'est déjà) reste le temps de l'annonce.
     const stayOn = alerts.filter(wanted).some(stays);
     reduce(Boolean(((autoOn || phase > 0 || stayOn) && (Date.now() - firstAt >= reduceAfter * 1000 || prevScene)) || (cancelOn() && prevScene)));
-    document.body.classList.toggle('show-tsunami', mapOn);
+    document.body.classList.toggle('show-tsunami', fullMapOn);
+    document.body.classList.toggle('show-nhk-full', nhkFullOn);
     // Carte plein écran d'un tsunami ou de vagues-submersion (forte houle comprise) : rien d'autre que
     // la carte (ni bandeau, ni intensités, ni webcam, ni consigne, ni missile, ni encarts).
     document.body.classList.toggle('coast-alone', Boolean(mapOn && tsu && isCoast(tsu)));
     // Alerte météo complétée par la vigilance Météo-France du même phénomène (tous les départements concernés).
     // Carte de vigilance d'un phénomène : la vue réglée dans le sender (glisser, zoomer) s'applique en plein écran.
-    mapReq = mapOn ? { alert: mapAlert(B.withVigilance(tsu, vig)), zoom: isVigMap(tsu) || tsu.vigOnly ? vigZoom : null, view: isVigMap(tsu) || tsu.vigOnly ? vigView : null } : null;
+    mapReq = nhkFullOn
+      ? { alert: mapAlert(B.withVigilance(miniAlert, vig)), zoom: miniZoom, view: miniView, nhkMini: true }
+      : mapOn ? { alert: mapAlert(B.withVigilance(tsu, vig)), zoom: isVigMap(tsu) || tsu.vigOnly ? vigZoom : null, view: isVigMap(tsu) || tsu.vigOnly ? vigView : null } : null;
     document.body.classList.toggle('show-board', boardOn);
     if (boardOn) renderBoard(boardAlert);
     // La mini-carte suit l’alerte choisie dans le sender, indépendamment de la carte agrégée.
     // « Afficher » la garde visible dans toutes les scènes, indépendamment de la carte plein écran.
     const coastAny = tsu || coastList[0] || lastCoast;
-    const miniAlert = selectedAlert || coastList[0] || lastCoast;
     const tableAlert = pinnedMap || (isMap(coastAny) ? coastAny : null);
-    const miniOn = Boolean(miniAlert)
+    const miniOn = Boolean(miniAlert) && !nhkFullOn
       && (manualMini === true || (!bannerOn && !boardOn && !mapOn && manualMini !== false && phase === 2));
     const tableOn = !mapOn && !boardOn && (manualTable === true ? Boolean(tableAlert) : manualTable === false ? false : phase === 2 && Boolean(tableAlert));
     document.body.classList.toggle('show-mini', miniOn);
@@ -1563,7 +1569,10 @@
     }
     if (fondLayer || bannerLayer) return;
     if (d.cmd === 'banner') manualBanner = document.body.classList.contains('show-banner') ? false : true;
-    else if (d.cmd === 'map') manualMap = document.body.classList.contains('show-tsunami') ? false : true;
+    else if (d.cmd === 'map') {
+      if (manualNhkFull === true) manualNhkFull = false;
+      else manualMap = document.body.classList.contains('show-tsunami') ? false : true;
+    }
     else if (d.cmd === 'minimap') manualMini = document.body.classList.contains('show-mini') ? false : true;
     else if (d.cmd === 'table') manualTable = document.body.classList.contains('show-table') ? false : true;
     else if (d.cmd === 'missile') manualMissile = document.body.classList.contains('show-missile') || document.body.classList.contains('show-missile-card') ? false : true;

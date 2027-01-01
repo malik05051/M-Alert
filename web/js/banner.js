@@ -587,7 +587,7 @@
    */
   function vigMapRect(W, H) {
     const panelW = Math.round(W * 0.235);
-    return { panelW, x: W * 0.015, y: H * 0.035, w: W - panelW - W * 0.06, h: H * 0.93 };
+    return { panelW, x: 0, y: H * 0.035, w: W - panelW - W * 0.045, h: H * 0.93 };
   }
 
   /** Zone visible de la carte de vigilance selon la vue du sender (même cadrage que la carte dessinée). */
@@ -645,7 +645,7 @@
         box = [cla - hla, cla + hla, clo - hlo, clo + hlo];
       }
     }
-    return { box, zoomed, mapX: zoomed ? 0 : inset.x + inset.w, legendW, inset, levels };
+    return { box, zoomed, mapX: zoomed ? 0 : inset.x + inset.w - W * 0.025, legendW, inset, levels };
   }
 
   /** Vue { lat, lon, span } de la carte des côtes telle qu'elle est dessinée (point de départ d'un glissement). */

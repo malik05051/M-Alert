@@ -23,3 +23,6 @@
 - Mini-carte NHK élargie à 35 % de l’écran ; son aperçu, son déplacement et son zoom ont un cadrage indépendant de la carte Vigilance plein écran.
 
 - Mini-carte NHK liée à l’alerte explicitement choisie, visible dans toutes les scènes OBS quand « Afficher » est choisi.
+
+- Option de carte NHK plein écran : reprend le cadrage de la mini-carte et la masque pendant l’affichage.
+- Cartes de l’incrustation : France métropolitaine légèrement déplacée vers la gauche.
