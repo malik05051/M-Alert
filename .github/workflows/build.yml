@@ -162,3 +162,21 @@ jobs:
           name: M-Alert ${{ env.TAG }}
           body_path: .github/release-notes.md
           files: dist/*
+
+  # L’IPA arrive parfois après la Release ; l’ajouter quand la compilation iOS finit.
+  release-ios:
+    if: ${{ !cancelled() && needs.ios.result == 'success' && needs.release.result == 'success' }}
+    needs: [ios, release]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      TAG: ${{ inputs.version != '' && format('v{0}', inputs.version) || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: M-Alert-ios
+          path: dist
+      - name: Ajouter l’IPA à la Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/*.ipa --clobber -R "$GITHUB_REPOSITORY"
