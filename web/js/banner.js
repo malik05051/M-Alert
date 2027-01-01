@@ -1678,9 +1678,10 @@
     return canvas;
   }
 
-  function drawTsunamiMap(canvas, alert, on = true, { width = 1920, height = 1080, zoom = null, view = null, infoLines = null, infoShow = true } = {}) {
+  function drawTsunamiMap(canvas, alert, on = true, { width = 1920, height = 1080, zoom = null, view = null, infoLines = null, infoShow = true, nhkMini = false } = {}) {
     // Carte de vigilance d'un phénomène (Météo-France ou alerte météo M-Alert) : style journal télévisé.
-    if (isVigilanceMap(alert)) return drawVigilanceMap(canvas, alert, { width, height, zoom, view, infoLines, infoShow });
+    // La mini-carte OBS garde le rendu NHK des départements en alerte, sans panneau Vigilance.
+    if (isVigilanceMap(alert) && !nhkMini) return drawVigilanceMap(canvas, alert, { width, height, zoom, view, infoLines, infoShow });
     canvas.width = width; canvas.height = height;
     const ctx = canvas.getContext('2d');
     const W = width; const H = height;

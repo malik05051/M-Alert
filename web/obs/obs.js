@@ -1125,7 +1125,7 @@
     if (!force && on === mapsOn) return;
     mapsOn = on;
     if (mapReq) B.drawTsunamiMap($('tsunami'), mapReq.alert, on, { zoom: mapReq.zoom, view: mapReq.view, infoShow: false });
-    if (miniReq) B.drawTsunamiMap($('miniMap'), miniReq.alert, on, { width: 960, height: 540, zoom: miniReq.zoom, view: miniReq.view, infoShow: false });
+    if (miniReq) B.drawTsunamiMap($('miniMap'), miniReq.alert, on, { width: 960, height: 540, zoom: miniReq.zoom, view: miniReq.view, infoShow: false, nhkMini: true });
   }
 
   function blinkMissileMap() {
@@ -1665,7 +1665,11 @@
       periods: [{ echeance: 'J', begin: new Date(Date.now() - 3600e3).toISOString(), end: new Date(Date.now() + 23 * 3600e3).toISOString(), departments }],
     };
     coastPinned = `vig:${phen}`;
-    manualMap = true;
+    // La démo doit activer la carte de Vigilance ; mini=1 montre son rendu NHK dans la mini-carte OBS.
+    vigOn = true;
+    vigStyle = q.get('mini') === '1' ? 'mini' : 'vigilance';
+    manualMap = q.get('mini') === '1' ? false : true;
+    if (q.get('mini') === '1') manualMini = true;
   }
   if (q.get('demo') === 'annulation') announceCancel({ category: 'seisme', title: 'Séisme de magnitude 5.2 — Alpes-Maritimes' });
   if (q.get('demo') === 'info') showInfo({ title: 'Exercice M-Alert', body: 'Un exercice d\'alerte aura lieu demain à 10 h. Aucune action est demandée.' });
