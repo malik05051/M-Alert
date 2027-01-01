@@ -1288,11 +1288,12 @@
     document.body.classList.toggle('show-board', boardOn);
     if (boardOn) renderBoard(boardAlert);
     // La mini-carte suit l’alerte choisie dans le sender, indépendamment de la carte agrégée.
-    // Elle n’apparaît que pendant l’affichage plein écran de la carte de Vigilance.
+    // « Afficher » la garde visible dans toutes les scènes, indépendamment de la carte plein écran.
     const coastAny = tsu || coastList[0] || lastCoast;
     const miniAlert = selectedAlert || coastList[0] || lastCoast;
     const tableAlert = pinnedMap || (isMap(coastAny) ? coastAny : null);
-    const miniOn = Boolean(miniAlert && mapOn && vigMapOn && manualMini !== false);
+    const miniOn = Boolean(miniAlert)
+      && (manualMini === true || (!bannerOn && !boardOn && !mapOn && manualMini !== false && phase === 2));
     const tableOn = !mapOn && !boardOn && (manualTable === true ? Boolean(tableAlert) : manualTable === false ? false : phase === 2 && Boolean(tableAlert));
     document.body.classList.toggle('show-mini', miniOn);
     document.body.classList.toggle('show-table', tableOn);
