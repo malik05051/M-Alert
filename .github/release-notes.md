@@ -16,3 +16,6 @@
 - **🗺️ Mini-carte OBS** : taille et placement ajustés en bas à droite pour laisser visible la légende de la carte plein écran.
 - **🎥 Mini-carte OBS** : affichage NHK en bas à droite, avec l’alerte sélectionnée dans M-Alert-sender, dans toutes les scènes OBS quand « Afficher » est activé.
 - **🛠️ Alertes** : passer une alerte de Rouge à Orange met à jour son niveau et son tableau des prévisions ; M-Alert affiche le niveau propre à chaque département.
+
+- Mini-carte NHK agrandie et placée à droite dans OBS.
+- Les commandes Carte plein écran et Mini-carte NHK pilotent séparément la carte Vigilance agrégée et l’alerte choisie.

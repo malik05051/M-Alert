@@ -216,15 +216,13 @@
       miniView = v && Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.span > 0 ? { lat: v.lat, lon: v.lon, span: v.span } : null;
       coastPinned = typeof o.coast.alert === 'string' && o.coast.alert ? o.coast.alert : null;
       const vm = o.coast.vig;
-      // Carte de vigilance affichée seulement si le bouton « Afficher la carte de Vigilance » est actif :
-      // masquée, elle ne s'affiche ni en carte plein écran ni en mini-carte (et aucune alerte ne prend
-      // le style « VIGILANCE » façon journal télévisé : les alertes météo gardent leur carte d'alerte).
-      vigOn = Boolean(vm && vm.show === true);
+      // Les commandes coast.map et coast.mini pilotent séparément le plein écran et la mini-carte.
+      vigOn = true;
       vigCustom = Boolean(vm && vm.custom === true);
-      vigMap = vigOn && vm
-        ? { phenomena: (Array.isArray(vm.phenomena) ? vm.phenomena : []).map(Number).filter((id) => id >= 1 && id <= 16),
-          day: [0, 1, 2].includes(Number(vm.day)) ? Number(vm.day) : 0,
-          comment: typeof vm.comment === 'string' ? vm.comment : '' }
+      vigMap = vigOn
+        ? { phenomena: (Array.isArray(vm && vm.phenomena) ? vm.phenomena : []).map(Number).filter((id) => id >= 1 && id <= 16),
+          day: [0, 1, 2].includes(Number(vm && vm.day)) ? Number(vm.day) : 0,
+          comment: vm && typeof vm.comment === 'string' ? vm.comment : '' }
         : null;
       boardCycle = [0, 5, 8, 12].includes(Number(o.coast.cycle)) ? Number(o.coast.cycle) : 8;
       boardPageWanted = Math.max(0, Number(o.coast.page) || 0);
@@ -1187,12 +1185,12 @@
     const vigActiveAlerts = alerts.filter((x) => M.isActive(x) && !x.pending && !x.silent && !x.test
       && (x.category || 'meteo') === 'meteo');
     const vigPinned = vigOn && coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4), { style: 'mini', alerts: vigActiveAlerts }) : null;
-    const vigMapCur = vigMapShown(vigActiveAlerts);
+    const vigMapCur = manualMap === true ? vigMapShown(vigActiveAlerts) : null;
     const vigMapPinned = vigMapCur && B.vigMapAlert ? B.vigMapAlert(vig, vigMapCur.phenomena, vigMapCur.day, { comment: vigMapCur.comment, alerts: vigActiveAlerts }) : null;
     const selectedAlert = coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null;
-    // La carte générale garde la fusion Météo-France + alertes M-Alert; le choix du sender reste
-    // disponible séparément pour la mini-carte, avec ses départements et niveaux modifiés à la main.
-    const pinnedAny = vigMapPinned || selectedAlert;
+    // La carte agrégée Vigilance suit le contrôle plein écran ; l’alerte choisie reste indépendante
+    // et alimente la mini-carte NHK avec ses départements et niveaux manuels.
+    const pinnedAny = (manualMap === true && vigMapPinned) || selectedAlert;
     // Alerte de la carte annulée (fausse alerte) : la carte reste le temps de l'annonce, avec le cadre bleu.
     const voidCoast = cancelOn() && isMap(cancelled.alert) && cancelled.alert.id === coastId && manualMap !== false ? cancelled.alert : null;
     const tsu = manualMap === false ? null : (manualMap === true ? pinnedAny || coastList[0] || lastCoast
