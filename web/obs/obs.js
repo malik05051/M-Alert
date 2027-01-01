@@ -103,7 +103,9 @@
   // pages de départements qui défilent ; zoom de la mini-carte. Commandés depuis M-Alert-sender.
   let manualBoard = null;
   let miniZoom = null;
-  let miniView = null; // vue de la mini-carte déplacée ou zoomée dans M-Alert-sender ({ lat, lon, span })
+  let miniView = null; // cadrage de la mini-carte NHK ({ lat, lon, span })
+  let vigZoom = null;
+  let vigView = null; // cadrage indépendant de la carte Vigilance plein écran
   let coastPinned = null; // alerte côtière choisie dans M-Alert-sender (id), sinon la plus grave
   let boardCycle = 8; // secondes par page (0 : page fixe, boardPageWanted)
   let boardPageWanted = 0;
@@ -214,6 +216,9 @@
       miniZoom = o.coast.zoom === 'fit' || [2, 3, 4].includes(Number(o.coast.zoom)) ? o.coast.zoom : null;
       const v = o.coast.view;
       miniView = v && Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.span > 0 ? { lat: v.lat, lon: v.lon, span: v.span } : null;
+      vigZoom = o.coast.vigZoom === 'fit' || [2, 3, 4].includes(Number(o.coast.vigZoom)) ? o.coast.vigZoom : null;
+      const vv = o.coast.vigView;
+      vigView = vv && Number.isFinite(vv.lat) && Number.isFinite(vv.lon) && vv.span > 0 ? { lat: vv.lat, lon: vv.lon, span: vv.span } : null;
       coastPinned = typeof o.coast.alert === 'string' && o.coast.alert ? o.coast.alert : null;
       const vm = o.coast.vig;
       // Les commandes coast.map et coast.mini pilotent séparément le plein écran et la mini-carte.
@@ -1279,7 +1284,7 @@
     document.body.classList.toggle('coast-alone', Boolean(mapOn && tsu && isCoast(tsu)));
     // Alerte météo complétée par la vigilance Météo-France du même phénomène (tous les départements concernés).
     // Carte de vigilance d'un phénomène : la vue réglée dans le sender (glisser, zoomer) s'applique en plein écran.
-    mapReq = mapOn ? { alert: mapAlert(B.withVigilance(tsu, vig)), zoom: isVigMap(tsu) || tsu.vigOnly ? miniZoom : null, view: isVigMap(tsu) || tsu.vigOnly ? miniView : null } : null;
+    mapReq = mapOn ? { alert: mapAlert(B.withVigilance(tsu, vig)), zoom: isVigMap(tsu) || tsu.vigOnly ? vigZoom : null, view: isVigMap(tsu) || tsu.vigOnly ? vigView : null } : null;
     document.body.classList.toggle('show-board', boardOn);
     if (boardOn) renderBoard(boardAlert);
     // Mini-carte et tableau : après la carte plein écran, ou à la main.
