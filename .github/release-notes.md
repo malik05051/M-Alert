@@ -21,3 +21,5 @@
 - Les commandes Carte plein écran et Mini-carte NHK pilotent séparément la carte Vigilance agrégée et l’alerte choisie.
 
 - Mini-carte NHK élargie à 35 % de l’écran ; son aperçu, son déplacement et son zoom ont un cadrage indépendant de la carte Vigilance plein écran.
+
+- Mini-carte NHK liée à l’alerte explicitement choisie, affichée uniquement avec la grande carte de Vigilance.

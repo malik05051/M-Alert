@@ -1192,7 +1192,7 @@
     const vigPinned = vigOn && coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4), { style: 'mini', alerts: vigActiveAlerts }) : null;
     const vigMapCur = manualMap === true ? vigMapShown(vigActiveAlerts) : null;
     const vigMapPinned = vigMapCur && B.vigMapAlert ? B.vigMapAlert(vig, vigMapCur.phenomena, vigMapCur.day, { comment: vigMapCur.comment, alerts: vigActiveAlerts }) : null;
-    const selectedAlert = coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null;
+    const selectedAlert = coastPinned ? alerts.find((x) => x.id === coastPinned && M.isActive(x) && !x.pending) || vigPinned : null;
     // La carte agrégée Vigilance suit le contrôle plein écran ; l’alerte choisie reste indépendante
     // et alimente la mini-carte NHK avec ses départements et niveaux manuels.
     const pinnedAny = (manualMap === true && vigMapPinned) || selectedAlert;
@@ -1287,13 +1287,12 @@
     mapReq = mapOn ? { alert: mapAlert(B.withVigilance(tsu, vig)), zoom: isVigMap(tsu) || tsu.vigOnly ? vigZoom : null, view: isVigMap(tsu) || tsu.vigOnly ? vigView : null } : null;
     document.body.classList.toggle('show-board', boardOn);
     if (boardOn) renderBoard(boardAlert);
-    // Mini-carte et tableau : après la carte plein écran, ou à la main.
+    // La mini-carte suit l’alerte choisie dans le sender, indépendamment de la carte agrégée.
+    // Elle n’apparaît que pendant l’affichage plein écran de la carte de Vigilance.
     const coastAny = tsu || coastList[0] || lastCoast;
-    const miniAlert = selectedAlert || pinnedAny || coastAny;
+    const miniAlert = selectedAlert || coastList[0] || lastCoast;
     const tableAlert = pinnedMap || (isMap(coastAny) ? coastAny : null);
-    // « Afficher » force la mini-carte même sur une carte plein écran ; en Auto, elle suit la phase 2.
-    const miniOn = Boolean(miniAlert)
-      && (manualMini === true || (!bannerOn && !boardOn && !mapOn && manualMini !== false && phase === 2));
+    const miniOn = Boolean(miniAlert && mapOn && vigMapOn && manualMini !== false);
     const tableOn = !mapOn && !boardOn && (manualTable === true ? Boolean(tableAlert) : manualTable === false ? false : phase === 2 && Boolean(tableAlert));
     document.body.classList.toggle('show-mini', miniOn);
     document.body.classList.toggle('show-table', tableOn);
