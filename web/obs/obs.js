@@ -1188,7 +1188,9 @@
     const vigPinned = vigOn && coastPinned && /^vig:/.test(coastPinned) && B.vigAlert ? B.vigAlert(vig, coastPinned.slice(4), { style: vigStyle, alerts: vigActiveAlerts }) : null;
     const vigMapCur = vigMapShown();
     const vigMapPinned = vigMapCur && B.vigMapAlert ? B.vigMapAlert(vig, vigMapCur.phenomena, vigMapCur.day, { comment: vigMapCur.comment, alerts: vigActiveAlerts }) : null;
-    const pinnedAny = vigMapPinned || (coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null);
+    // L'alerte explicitement choisie dans le sender passe avant la carte générale de vigilance,
+    // afin que ses niveaux/départements modifiés manuellement soient ceux rendus dans OBS.
+    const pinnedAny = (coastPinned ? alerts.filter(wanted).find((x) => x.id === coastPinned) || vigPinned : null) || vigMapPinned;
     // Alerte de la carte annulée (fausse alerte) : la carte reste le temps de l'annonce, avec le cadre bleu.
     const voidCoast = cancelOn() && isMap(cancelled.alert) && cancelled.alert.id === coastId && manualMap !== false ? cancelled.alert : null;
     const tsu = manualMap === false ? null : (manualMap === true ? pinnedAny || coastList[0] || lastCoast
@@ -1224,10 +1226,9 @@
       const boardSec = manualBoard === false || !pages ? 0 : Math.min(60, Math.max(8, pages * (boardCycle || 15)));
       const t = Date.now() - coastStart;
       const fullEnd = mapSeconds * 1000 + boardSec * 1000;
-      // Carte de vigilance (phénomène Météo-France ou alerte météo M-Alert) : carte plein écran
-      // tant qu'elle est choisie. Un phénomène au style mini-carte standard suit le déroulement normal.
-      if (isVigMap(tsu)) phase = 1;
-      else if (manualMap === true || t < mapSeconds * 1000) phase = 1;
+      // Carte plein écran pendant mapSeconds, puis mini-carte NHK comme pour les autres alertes.
+      // « Afficher » sur la carte plein écran reste prioritaire jusqu'à ce que l'utilisateur la masque.
+      if (manualMap === true || t < mapSeconds * 1000) phase = 1;
       else if (pages && t < fullEnd) phase = 3;
       else if (hold === 0 || Date.now() - coastShownAt < fullEnd + hold * 1000 || stays(tsu)) phase = 2;
     }
@@ -1285,8 +1286,9 @@
     const coastAny = tsu || coastList[0] || lastCoast;
     const miniAlert = pinnedAny || coastAny;
     const tableAlert = pinnedMap || (isMap(coastAny) ? coastAny : null);
-    // Mini-carte masquée tant que le bandeau d'alerte est affiché, puis de nouveau là quand il disparaît.
-    const miniOn = !bannerOn && !mapOn && !boardOn && (manualMini === true ? Boolean(miniAlert) : manualMini === false ? false : phase === 2);
+    // « Afficher » force la mini-carte même sur une carte plein écran ; en Auto, elle suit la phase 2.
+    const miniOn = !bannerOn && !boardOn && Boolean(miniAlert)
+      && (manualMini === true || (!mapOn && manualMini !== false && phase === 2));
     const tableOn = !mapOn && !boardOn && (manualTable === true ? Boolean(tableAlert) : manualTable === false ? false : phase === 2 && Boolean(tableAlert));
     document.body.classList.toggle('show-mini', miniOn);
     document.body.classList.toggle('show-table', tableOn);
@@ -1665,10 +1667,10 @@
       periods: [{ echeance: 'J', begin: new Date(Date.now() - 3600e3).toISOString(), end: new Date(Date.now() + 23 * 3600e3).toISOString(), departments }],
     };
     coastPinned = `vig:${phen}`;
-    // La démo doit activer la carte de Vigilance ; mini=1 montre son rendu NHK dans la mini-carte OBS.
+    // La démo montre le cycle plein écran → mini-carte ; mini=1 ouvre directement la mini-carte NHK.
     vigOn = true;
     vigStyle = q.get('mini') === '1' ? 'mini' : 'vigilance';
-    manualMap = q.get('mini') === '1' ? false : true;
+    manualMap = q.get('mini') === '1' ? false : null;
     if (q.get('mini') === '1') manualMini = true;
   }
   if (q.get('demo') === 'annulation') announceCancel({ category: 'seisme', title: 'Séisme de magnitude 5.2 — Alpes-Maritimes' });
